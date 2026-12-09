@@ -10,6 +10,7 @@ export const orderStatus: Record<OrderStatus, { label: string; tone: Tone }> = {
   enviado: { label: "Enviado", tone: "warning" },
   entregue: { label: "Entregue", tone: "success" },
   cancelado: { label: "Cancelado", tone: "danger" },
+  devolvido: { label: "Devolvido", tone: "neutral" },
 };
 
 /** Próximo passo natural de cada status (botão principal na tela do pedido). */

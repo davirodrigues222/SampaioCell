@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Ban, Check, MessageCircle, Package, Search, ShoppingBag, Truck } from "lucide-react";
+import { ArrowRight, Ban, Check, MessageCircle, Package, PackageCheck, PackageX, Search, ShoppingBag, Truck, Undo2 } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { customerWhatsapp, formatDateTime, formatRelative } from "@/lib/admin/format";
 import { orderChannel, orderNext, orderStatus, paymentMethod } from "@/lib/admin/labels";
 import { adminActions, orderTotal, useAdminData } from "@/lib/admin/store";
 import { runOrAlert, useAction } from "./use-action";
-import type { OrderStatus } from "@/lib/admin/types";
+import { OrderReturnDialog } from "./order-return";
+import type { Order, OrderStatus } from "@/lib/admin/types";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertos" | OrderStatus | "todos";
@@ -21,7 +22,7 @@ export function OrdersList() {
   const [query, setQuery] = useState("");
   if (!data) return <AdminLoading />;
 
-  const isOpen = (s: OrderStatus) => s !== "entregue" && s !== "cancelado";
+  const isOpen = (s: OrderStatus) => s !== "entregue" && s !== "cancelado" && s !== "devolvido";
   const q = query.trim().toLowerCase();
   const orders = data.orders
     .filter((o) => (filter === "todos" ? true : filter === "abertos" ? isOpen(o.status) : o.status === filter))
@@ -37,6 +38,7 @@ export function OrdersList() {
     { value: "enviado", label: "Enviados", count: count("enviado") },
     { value: "entregue", label: "Entregues", count: count("entregue") },
     { value: "cancelado", label: "Cancelados", count: count("cancelado") },
+    { value: "devolvido", label: "Devolvidos", count: count("devolvido") },
     { value: "todos", label: "Todos", count: count("todos") },
   ];
 
@@ -103,6 +105,7 @@ const nextLabel: Partial<Record<OrderStatus, string>> = {
 export function OrderDetail({ id }: { id: string }) {
   const data = useAdminData();
   const action = useAction();
+  const [returning, setReturning] = useState(false);
   if (!data) return <AdminLoading />;
 
   const order = data.orders.find((o) => o.id === id);
@@ -119,7 +122,7 @@ export function OrderDetail({ id }: { id: string }) {
   // pedido online separado → próximo passo é "enviado"; em Fortaleza, "entregue"
   const next: OrderStatus | undefined =
     order.status === "separado" && order.channel === "online" ? "enviado" : orderNext[order.status];
-  const closed = order.status === "entregue" || order.status === "cancelado";
+  const closed = order.status === "entregue" || order.status === "cancelado" || order.status === "devolvido";
   const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0);
 
   return (
@@ -161,8 +164,22 @@ export function OrderDetail({ id }: { id: string }) {
         </div>
       )}
 
+      {order.status === "entregue" && (
+        <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-line bg-card p-4 shadow-soft sm:flex-row sm:items-center">
+          <p className="flex-1 text-sm text-muted">
+            O cliente devolveu algum produto? Registre aqui: os itens em bom estado voltam ao estoque e o valor devolvido sai do caixa.
+          </p>
+          <button type="button" className={btn.secondary} onClick={() => setReturning(true)}>
+            <Undo2 className="size-4" aria-hidden /> Registrar devolução
+          </button>
+        </div>
+      )}
+      {returning && <OrderReturnDialog order={order} onClose={() => setReturning(false)} />}
+
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem] [&>*]:min-w-0">
         <div className="space-y-4">
+          {order.returnInfo && <ReturnSummary info={order.returnInfo} />}
+
           <Card title="Itens">
             <ul className="divide-y divide-line">
               {order.items.map((i) => (
@@ -213,7 +230,7 @@ export function OrderDetail({ id }: { id: string }) {
                 <input
                   type="checkbox"
                   checked={order.paid}
-                  disabled={order.status === "cancelado"}
+                  disabled={order.status === "cancelado" || order.status === "devolvido"}
                   onChange={(e) => {
                     const paid = e.target.checked;
                     void runOrAlert(() => adminActions.updateOrder(order.id, { paid }));
@@ -233,6 +250,7 @@ export function OrderDetail({ id }: { id: string }) {
                   <span>
                     <span className="font-semibold">{orderStatus[h.status].label}</span>
                     <span className="block text-muted">{formatDateTime(h.at)} · {h.by}</span>
+                    {h.note && <span className="mt-0.5 block">{h.note}</span>}
                   </span>
                 </li>
               ))}
@@ -241,6 +259,38 @@ export function OrderDetail({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+function ReturnSummary({ info }: { info: NonNullable<Order["returnInfo"]> }) {
+  return (
+    <Card title={info.partial ? "Devolução parcial" : "Devolução"}>
+      <div className="space-y-1 border-b border-line px-4 py-3 text-sm md:px-5">
+        <p><span className="font-semibold">Motivo:</span> {info.reason}</p>
+        <p className="text-muted">{formatDateTime(info.at)} · {info.by}</p>
+      </div>
+      <ul className="divide-y divide-line">
+        {info.items.map((i, k) => (
+          <li key={k} className="flex items-center gap-3 px-4 py-3 md:px-5">
+            {i.restock ? (
+              <PackageCheck className="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />
+            ) : (
+              <PackageX className="size-5 shrink-0 text-red-700 dark:text-red-300" aria-hidden />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{i.quantity} × {i.name}</span>
+              <span className="text-sm text-muted">{i.restock ? "Voltou para o estoque" : "Com defeito: não voltou para o estoque"}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <dl className="border-t border-line px-4 py-3 text-sm md:px-5">
+        <div className="flex justify-between text-base font-bold">
+          <dt>Devolvido ao cliente</dt>
+          <dd className="tabular-nums">{info.refund ? formatPrice(info.refund) : "Nada (troca)"}</dd>
+        </div>
+      </dl>
+    </Card>
   );
 }
 

@@ -55,7 +55,7 @@ function toOrder(r: any): Order {
     channel: r.channel,
     status: r.status,
     customer: { name: r.customer_name, phone: r.customer_phone, city: r.customer_city },
-    items: (r.order_items ?? []).map((i: any) => ({ productId: i.product_id ?? "", name: i.name, price: Number(i.price), quantity: i.quantity })),
+    items: (r.order_items ?? []).map((i: any) => ({ id: i.id, productId: i.product_id ?? "", name: i.name, price: Number(i.price), quantity: i.quantity })),
     shipping: Number(r.shipping),
     payment: r.payment,
     paid: r.paid,
@@ -64,7 +64,17 @@ function toOrder(r: any): Order {
     notes: r.notes ?? undefined,
     history: (r.order_events ?? [])
       .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at))
-      .map((e: any) => ({ status: e.status, at: e.created_at, by: e.created_by })),
+      .map((e: any) => ({ status: e.status, at: e.created_at, by: e.created_by, note: e.note ?? undefined })),
+    returnInfo: r.return_info
+      ? {
+          items: (r.return_info.items ?? []).map((i: any) => ({ name: i.name, price: Number(i.price), quantity: i.quantity, restock: !!i.restock })),
+          refund: Number(r.return_info.refund),
+          reason: r.return_info.reason,
+          partial: !!r.return_info.partial,
+          at: r.return_info.at,
+          by: r.return_info.by,
+        }
+      : undefined,
   };
 }
 
@@ -306,6 +316,14 @@ export const adminActions = {
   async setOrderStatus(id: string, status: OrderStatus) {
     check(await supabaseBrowser().rpc("set_order_status", { p_order: id, p_status: status }));
     await afterCatalogChange(); // pode ter mexido no estoque
+  },
+
+  /** Devolução de pedido entregue: estoque volta (itens bons) e o valor sai do caixa. */
+  async returnOrder(id: string, ret: { items: { itemId: string; quantity: number; restock: boolean }[]; refund: number; reason: string }) {
+    check(
+      await supabaseBrowser().rpc("return_order", { p_order: id, p_items: ret.items, p_refund: ret.refund, p_reason: ret.reason }),
+    );
+    await afterCatalogChange();
   },
 
   async updateOrder(id: string, patch: Partial<Pick<Order, "paid" | "trackingCode" | "notes">>) {

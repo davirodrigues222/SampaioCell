@@ -35,11 +35,13 @@ export type StockMove = {
   by: string; // nome de quem fez
 };
 
-export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado";
+export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado" | "devolvido";
 export type OrderChannel = "whatsapp" | "online";
 export type PaymentMethod = "a-combinar" | "pix" | "dinheiro" | "cartao" | "mercado-pago";
 
 export type OrderItem = {
+  /** Id da linha do pedido (só em pedidos). */
+  id?: string;
   productId: string;
   name: string;
   price: number;
@@ -61,7 +63,18 @@ export type Order = {
   stockTaken: boolean;
   trackingCode?: string;
   notes?: string;
-  history: { status: OrderStatus; at: string; by: string }[];
+  history: { status: OrderStatus; at: string; by: string; note?: string }[];
+  /** Preenchido quando o pedido foi devolvido. */
+  returnInfo?: OrderReturn;
+};
+
+export type OrderReturn = {
+  items: { name: string; price: number; quantity: number; restock: boolean }[];
+  refund: number;
+  reason: string;
+  partial: boolean;
+  at: string;
+  by: string;
 };
 
 export type ServiceStatus =
@@ -105,7 +118,7 @@ export type FinanceEntry = {
   amount: number;
   date: string; // ISO
   /** Lançamento automático gerado por um pedido ou OS. */
-  ref?: { kind: "pedido" | "os"; id: string; number: number };
+  ref?: { kind: "pedido" | "os" | "devolucao"; id: string; number: number };
   /** Venda no balcão: produtos vendidos (saíram do estoque). */
   items?: OrderItem[];
 };
