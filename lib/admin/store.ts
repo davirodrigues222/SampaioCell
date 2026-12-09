@@ -98,6 +98,9 @@ function toFinance(r: any): FinanceEntry {
     amount: Number(r.amount),
     date: r.date,
     ref: r.ref_kind ? { kind: r.ref_kind, id: r.ref_id, number: r.ref_number } : undefined,
+    items: Array.isArray(r.items)
+      ? r.items.map((i: any) => ({ productId: i.productId, name: i.name, price: Number(i.price), quantity: i.quantity }))
+      : undefined,
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -364,9 +367,24 @@ export const adminActions = {
     await reloadAdminData();
   },
 
+  /** Venda no balcão com produtos: baixa o estoque e lança no caixa de uma vez (tudo ou nada). */
+  async registerCounterSale(sale: { items: { productId: string; quantity: number }[]; amount: number; description?: string; date: string }) {
+    check(
+      await supabaseBrowser().rpc("register_counter_sale", {
+        p_items: sale.items,
+        p_amount: sale.amount,
+        p_description: sale.description ?? null,
+        p_date: sale.date,
+      }),
+    );
+    await afterCatalogChange();
+  },
+
+  /** Apaga o lançamento; venda com produtos devolve os itens ao estoque. */
   async deleteFinanceEntry(id: string) {
-    check(await supabaseBrowser().from("finance_entries").delete().eq("id", id));
-    await reloadAdminData();
+    const hadItems = !!data?.finance.find((f) => f.id === id)?.items?.length;
+    check(await supabaseBrowser().rpc("delete_finance_entry", { p_id: id }));
+    await (hadItems ? afterCatalogChange() : reloadAdminData());
   },
 };
 

@@ -106,6 +106,8 @@ export type FinanceEntry = {
   date: string; // ISO
   /** Lançamento automático gerado por um pedido ou OS. */
   ref?: { kind: "pedido" | "os"; id: string; number: number };
+  /** Venda no balcão: produtos vendidos (saíram do estoque). */
+  items?: OrderItem[];
 };
 
 export type AdminData = {

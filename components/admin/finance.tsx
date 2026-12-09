@@ -3,13 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, PackageSearch, Plus, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatMonth, formatShortDate, monthKey } from "@/lib/admin/format";
 import { financeCategories } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import type { FinanceEntry, FinanceType } from "@/lib/admin/types";
+import type { AdminProduct, FinanceEntry, FinanceType } from "@/lib/admin/types";
 import { AdminLoading, Card, EmptyState, Field, FilterPills, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
+import { ProductPicker } from "./product-picker";
 import { runOrAlert, useAction } from "./use-action";
 
 function shiftMonth(key: string, by: number) {
@@ -110,6 +111,7 @@ function EntryRow({ entry: f }: { entry: FinanceEntry }) {
           <span className="sm:hidden">{formatShortDate(f.date)} · </span>
           {f.category}
           {f.ref ? " · automático" : ""}
+          {f.items?.length ? ` · ${f.items.reduce((s, i) => s + i.quantity, 0)} ${f.items.reduce((s, i) => s + i.quantity, 0) === 1 ? "item" : "itens"} do estoque` : ""}
         </p>
       </div>
       <span className={`font-semibold tabular-nums ${f.type === "entrada" ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>
@@ -119,7 +121,7 @@ function EntryRow({ entry: f }: { entry: FinanceEntry }) {
         <button
           type="button"
           onClick={() =>
-            confirm(`Apagar o lançamento "${f.description}"?`) &&
+            confirm(`Apagar o lançamento "${f.description}"?${f.items?.length ? " Os produtos voltam para o estoque." : ""}`) &&
             runOrAlert(() => adminActions.deleteFinanceEntry(f.id))
           }
           className="pressable -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-500/10 hover:text-red-700"
@@ -229,13 +231,29 @@ function DailyChart({ month, entries }: { month: string; entries: FinanceEntry[]
 
 /* ---------- Novo lançamento ---------- */
 
+const COUNTER_SALE = "Venda no balcão";
+const toMoneyText = (v: number) => v.toFixed(2).replace(".", ",");
 const parseAmount = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
+type SaleLine = { product: AdminProduct; quantity: number };
+
 function EntryForm({ onClose }: { onClose: () => void }) {
+  const data = useAdminData();
   const [type, setType] = useState<FinanceType>("entrada");
   const [category, setCategory] = useState<string>(financeCategories.entrada[0]);
+  const [lines, setLines] = useState<SaleLine[]>([]);
+  const [amount, setAmount] = useState("");
   const action = useAction();
   const todayKey = dayKey(new Date());
+  const isSale = type === "entrada" && category === COUNTER_SALE;
+  const withProducts = isSale && lines.length > 0;
+
+  /** Produtos mudaram → o valor volta a ser a soma (pode ser editado depois, ex.: desconto). */
+  function updateLines(next: SaleLine[]) {
+    setLines(next);
+    const total = next.reduce((s, l) => s + l.product.price * l.quantity, 0);
+    setAmount(next.length ? toMoneyText(total) : "");
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="novo-lancamento">
@@ -245,7 +263,7 @@ function EntryForm({ onClose }: { onClose: () => void }) {
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          const value = parseAmount(String(f.get("valor") ?? ""));
+          const value = parseAmount(amount);
           const description = String(f.get("descricao") ?? "").trim();
           const date = String(f.get("data") ?? todayKey);
           // meio-dia no horário de Fortaleza, para não "pular" de dia no fuso
@@ -254,12 +272,19 @@ function EntryForm({ onClose }: { onClose: () => void }) {
             action.setError("Informe um valor maior que zero.");
             return;
           }
-          if (!description) {
-            action.setError("Informe a descrição.");
+          if (!withProducts && !description) {
+            action.setError(isSale ? "Escolha os produtos vendidos ou escreva uma descrição." : "Informe a descrição.");
             return;
           }
           const ok = await action.run(() =>
-            adminActions.addFinanceEntry({ type, category, description, amount: Math.round(value * 100) / 100, date: iso }),
+            withProducts
+              ? adminActions.registerCounterSale({
+                  items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+                  amount: Math.round(value * 100) / 100,
+                  description: description || undefined,
+                  date: iso,
+                })
+              : adminActions.addFinanceEntry({ type, category, description, amount: Math.round(value * 100) / 100, date: iso }),
           );
           if (ok) onClose();
         }}
@@ -281,6 +306,7 @@ function EntryForm({ onClose }: { onClose: () => void }) {
                 onClick={() => {
                   setType(t);
                   setCategory(financeCategories[t][0]);
+                  updateLines([]);
                 }}
                 className={`pressable min-h-11 rounded-xl border font-semibold ${type === t ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
               >
@@ -289,16 +315,39 @@ function EntryForm({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <Field label="Categoria">
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
+            <select
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                updateLines([]);
+              }}
+              className={inputClass}
+            >
               {financeCategories[type].map((c) => <option key={c}>{c}</option>)}
             </select>
           </Field>
-          <Field label="Descrição">
-            <input name="descricao" placeholder={type === "entrada" ? "Ex.: vendas do dia" : "Ex.: conta de luz"} autoComplete="off" className={inputClass} />
+
+          {isSale && data && <SaleProducts products={data.products} lines={lines} onChange={updateLines} />}
+
+          <Field label={withProducts ? "Descrição (opcional)" : "Descrição"}>
+            <input
+              name="descricao"
+              placeholder={withProducts ? "Preenchida com os produtos" : type === "entrada" ? "Ex.: vendas do dia" : "Ex.: conta de luz"}
+              autoComplete="off"
+              className={inputClass}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Valor (R$)">
-              <input name="valor" required inputMode="decimal" placeholder="0,00" autoComplete="off" className={inputClass} />
+            <Field label="Valor (R$)" hint={withProducts ? "Soma dos produtos; mude para dar desconto." : undefined}>
+              <input
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                required
+                inputMode="decimal"
+                placeholder="0,00"
+                autoComplete="off"
+                className={inputClass}
+              />
             </Field>
             <Field label="Data">
               <input name="data" type="date" required defaultValue={todayKey} max={todayKey} className={inputClass} />
@@ -306,10 +355,70 @@ function EntryForm({ onClose }: { onClose: () => void }) {
           </div>
           <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>
           <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
-            {action.pending ? "Salvando…" : "Salvar lançamento"}
+            {action.pending ? "Salvando…" : withProducts ? "Registrar venda e baixar estoque" : "Salvar lançamento"}
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/**
+ * Produtos vendidos no balcão: o botão abre a lista com TODOS os produtos (ProductPicker);
+ * aqui fica o resumo do que foi escolhido, com ajuste de quantidade.
+ */
+function SaleProducts({ products, lines, onChange }: { products: AdminProduct[]; lines: SaleLine[]; onChange: (l: SaleLine[]) => void }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const setQty = (id: string, quantity: number) =>
+    onChange(lines.map((l) => (l.product.id === id ? { ...l, quantity: Math.max(1, Math.min(quantity, l.product.stock)) } : l)));
+
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <p className="text-sm font-semibold">Produtos vendidos</p>
+      <p className="text-xs text-muted">Saem do estoque ao salvar. Deixe vazio para lançar só o valor.</p>
+
+      {lines.length > 0 && (
+        <ul className="mt-3 divide-y divide-line">
+          {lines.map((l) => (
+            <li key={l.product.id} className="flex items-center gap-2 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{l.product.name}</span>
+                <span className="text-xs text-muted tabular-nums">{formatPrice(l.product.price)} · {l.product.stock} em estoque</span>
+              </span>
+              <span className="inline-flex items-center rounded-full border border-line">
+                <button type="button" onClick={() => setQty(l.product.id, l.quantity - 1)} disabled={l.quantity <= 1} className={`${iconBtn} size-9`} aria-label={`Diminuir ${l.product.name}`}>
+                  <Minus className="size-3.5" aria-hidden />
+                </button>
+                <span className="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">{l.quantity}</span>
+                <button type="button" onClick={() => setQty(l.product.id, l.quantity + 1)} disabled={l.quantity >= l.product.stock} className={`${iconBtn} size-9`} aria-label={`Aumentar ${l.product.name}`}>
+                  <Plus className="size-3.5" aria-hidden />
+                </button>
+              </span>
+              <button type="button" onClick={() => onChange(lines.filter((x) => x.product.id !== l.product.id))} className={`${iconBtn} size-9 text-muted`} aria-label={`Tirar ${l.product.name}`}>
+                <X className="size-4" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <button type="button" onClick={() => setPickerOpen(true)} className={`${btn.secondary} mt-3 w-full`}>
+        <PackageSearch className="size-4" aria-hidden />
+        {lines.length ? "Adicionar ou trocar produtos" : "Selecionar produtos"}
+      </button>
+
+      {pickerOpen && (
+        <ProductPicker
+          products={products}
+          initial={lines}
+          onClose={() => setPickerOpen(false)}
+          onConfirm={(next) => {
+            onChange(next);
+            setPickerOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }
