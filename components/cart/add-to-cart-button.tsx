@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Check, ShoppingBag } from "lucide-react";
 import { cart } from "./cart-store";
 
 type Props = {
   product: { id: string; slug: string; name: string; price: number; stock: number };
-  /** compact: botão dos cards · full: com seletor de quantidade · bar: botão da barra fixa do celular */
-  variant?: "compact" | "full" | "bar";
+  /** compact: botão dos cards · icon: só o ícone (barra fixa da página do produto) */
+  variant?: "compact" | "icon";
 };
 
 const base =
@@ -15,13 +15,12 @@ const base =
 
 export function AddToCartButton({ product, variant = "compact" }: Props) {
   const [added, setAdded] = useState(false);
-  const [qty, setQty] = useState(1);
   const soldOut = product.stock <= 0;
 
   function add() {
     cart.add(
       { id: product.id, slug: product.slug, name: product.name, price: product.price, maxQuantity: product.stock },
-      variant === "full" ? qty : 1,
+      1,
     );
     setAdded(true);
     setTimeout(() => setAdded(false), 1600);
@@ -48,51 +47,19 @@ export function AddToCartButton({ product, variant = "compact" }: Props) {
     );
   }
 
-  if (variant === "bar") {
+  if (variant === "icon") {
     return (
       <button
         type="button"
         onClick={add}
         disabled={soldOut}
-        aria-label={soldOut ? undefined : `Adicionar ${product.name} à sacola`}
-        className={`${base} h-12 flex-1 px-5 whitespace-nowrap`}
+        aria-label={added ? "Adicionado à sacola" : `Adicionar ${product.name} à sacola`}
+        className="pressable inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-line bg-card hover:bg-text/5 active:bg-text/10 disabled:opacity-50"
       >
-        <Icon className="size-5 shrink-0" aria-hidden />
-        <span aria-live="polite">{shortLabel}</span>
+        <Icon className="size-5" aria-hidden />
       </button>
     );
   }
 
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row">
-      <div className="inline-flex items-center justify-between rounded-full border border-line sm:w-36">
-        <button
-          type="button"
-          onClick={() => setQty((q) => Math.max(1, q - 1))}
-          className="pressable flex size-12 items-center justify-center rounded-full hover:bg-text/5 active:bg-text/10 disabled:opacity-40"
-          disabled={qty <= 1 || soldOut}
-          aria-label="Diminuir quantidade"
-        >
-          <Minus className="size-4" />
-        </button>
-        <span className="min-w-6 text-center font-semibold tabular-nums" aria-live="polite">
-          {qty}
-        </span>
-        <button
-          type="button"
-          onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
-          className="pressable flex size-12 items-center justify-center rounded-full hover:bg-text/5 active:bg-text/10 disabled:opacity-40"
-          disabled={qty >= product.stock || soldOut}
-          aria-label="Aumentar quantidade"
-        >
-          <Plus className="size-4" />
-        </button>
-      </div>
-      {/* sm:flex-1: no celular o botão fica em coluna e precisa manter os 48px de altura */}
-      <button type="button" onClick={add} disabled={soldOut} className={`${base} h-12 w-full px-6 sm:w-auto sm:flex-1`}>
-        <Icon className="size-5" aria-hidden />
-        <span aria-live="polite">{label}</span>
-      </button>
-    </div>
-  );
+  return null;
 }

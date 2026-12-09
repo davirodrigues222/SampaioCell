@@ -2,7 +2,8 @@
 
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
+import { CreditCard, MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
+import { ONLINE_PAYMENT_ENABLED, startOnlineCheckout } from "@/lib/checkout";
 import { formatPrice } from "@/lib/format";
 import { store } from "@/lib/store-info";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -78,6 +79,17 @@ export function CartView() {
   const count = cartCount(items);
 
   /** Grava o pedido no painel da loja e abre o WhatsApp com o número dele. */
+  /** Pagamento online da sacola inteira (aparece só quando ONLINE_PAYMENT_ENABLED = true; ver lib/checkout.ts). */
+  async function payOnline() {
+    setSending(true);
+    try {
+      window.location.href = await startOnlineCheckout(items.map((i) => ({ productId: i.id, quantity: i.quantity })));
+    } catch {
+      setSending(false);
+      setError("Não foi possível abrir o pagamento agora. Tente de novo ou finalize pelo WhatsApp.");
+    }
+  }
+
   async function finalize() {
     if (sending) return;
     if (name.trim().length < 2 || phone.replace(/\D/g, "").length < 10) {
@@ -237,6 +249,17 @@ export function CartView() {
           <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
             {error}
           </p>
+        )}
+        {ONLINE_PAYMENT_ENABLED && (
+          <button
+            type="button"
+            onClick={payOnline}
+            disabled={sending}
+            className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-brand-orange font-semibold text-black hover:bg-brand-orange-strong disabled:opacity-70"
+          >
+            <CreditCard className="size-5" aria-hidden />
+            Pagar online
+          </button>
         )}
         <button
           id="finalizar"

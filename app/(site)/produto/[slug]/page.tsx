@@ -4,15 +4,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight, CreditCard, MapPin, Store, Truck } from "lucide-react";
-import { AddToCartButton } from "@/components/cart/add-to-cart-button";
+import { ProductBuyBox } from "@/components/cart/product-buy-box";
 import { StickyBuyBar } from "@/components/cart/sticky-buy-bar";
-import { WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/product-card";
 import { ProductVisual } from "@/components/product-visual";
 import { getCategory } from "@/lib/catalog";
 import { getProduct, getProducts, getRelatedProducts, PLACEHOLDER_SLUG } from "@/lib/catalog-server";
 import { formatPrice } from "@/lib/format";
-import { whatsappUrl } from "@/lib/whatsapp";
 
 export async function generateStaticParams() {
   const products = await getProducts();
@@ -103,18 +101,8 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
           <p className="leading-relaxed text-muted">{product.description}</p>
 
           <div id="comprar">
-            <AddToCartButton product={product} variant="full" />
+            <ProductBuyBox product={product} />
           </div>
-
-          <a
-            href={whatsappUrl(`Olá! Tenho interesse no produto: ${product.name} (${formatPrice(product.price)}).`)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pressable inline-flex h-12 items-center justify-center gap-2 rounded-full border border-[#1fa855]/60 px-6 font-semibold text-[#15803d] hover:bg-[#25D366]/10 active:bg-[#25D366]/15 dark:border-[#25D366]/60 dark:text-[#25D366]"
-          >
-            <WhatsAppIcon className="size-5" />
-            Tirar dúvida no WhatsApp
-          </a>
 
           <ul className="grid gap-3 rounded-2xl border border-line bg-card p-4 text-sm md:p-5">
             <li className="flex gap-3">

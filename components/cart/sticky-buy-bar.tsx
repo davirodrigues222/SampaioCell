@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Zap } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { AddToCartButton } from "./add-to-cart-button";
+import { useBuyNow } from "./product-buy-box";
 
 /**
  * `true` quando o elemento com esse id NÃO está visível na tela (usado pelas barras fixas).
@@ -49,13 +51,26 @@ type Props = {
 /** Barra de compra da página de produto: aparece quando o botão principal não está visível. */
 export function StickyBuyBar({ product, targetId }: Props) {
   const visible = useOffscreen(targetId);
+  const { buyNow, busy } = useBuyNow(product);
+  const soldOut = product.stock <= 0;
   return (
     <StickyBar visible={visible}>
       <div className="min-w-0">
         <p className="truncate text-xs text-muted">{product.name}</p>
         <p className="text-lg leading-tight font-bold tabular-nums">{formatPrice(product.price)}</p>
       </div>
-      <AddToCartButton product={product} variant="bar" />
+      <div className="ml-auto flex gap-2">
+        <AddToCartButton product={product} variant="icon" />
+        <button
+          type="button"
+          onClick={() => buyNow(1)}
+          disabled={soldOut || busy}
+          className="pressable inline-flex h-12 items-center justify-center gap-2 rounded-full bg-brand-orange px-5 font-semibold whitespace-nowrap text-black active:bg-brand-orange-strong disabled:bg-line disabled:text-muted"
+        >
+          <Zap className="size-5 shrink-0" aria-hidden />
+          {soldOut ? "Esgotado" : "Comprar"}
+        </button>
+      </div>
     </StickyBar>
   );
 }
