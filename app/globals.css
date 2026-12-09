@@ -68,18 +68,19 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --ink: #ffffff;
-  --surface: #f3f6fc;
-  --card: #ffffff;
-  --card-hover: #ffffff;
-  --line: #dfe5f0;
+  /* Claro "suave": brancos tipo papel, sem o branco puro que cansa a vista */
+  --ink: #f4f4f1;
+  --surface: #ebecef;
+  --card: #f6f6f4;
+  --card-hover: #fafaf8;
+  --line: #d7dae1;
   --muted: #586074;
   --text: #0f1426;
-  --accent: #b45309;
+  --accent: #a84d07; /* um pouco mais escuro para manter a leitura sobre o fundo novo */
   --accent-2: #1d4ed8;
 
   /* faixas coloridas (topo das páginas, destaques) */
-  --band: #fff7ec;
+  --band: #f8eedf;
   --glow-blue: rgba(51, 124, 239, 0.32);
   --glow-orange: rgba(247, 154, 25, 0.38);
   --tile-blue: rgba(51, 124, 239, 0.22);

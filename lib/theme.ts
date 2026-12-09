@@ -1,7 +1,7 @@
 export const THEME_STORAGE_KEY = "sampaiocell:tema";
 
 /** Cor da barra do navegador no celular, igual ao fundo do cabeçalho em cada tema. */
-export const THEME_BAR_COLORS = { light: "#ffffff", dark: "#000000" } as const;
+export const THEME_BAR_COLORS = { light: "#f4f4f1", dark: "#000000" } as const;
 
 /** Atualiza a <meta name="theme-color"> para acompanhar o tema escolhido. */
 export function applyThemeBarColor(theme: "light" | "dark") {

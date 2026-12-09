@@ -35,7 +35,7 @@ export const viewport: Viewport = {
   // ocupa a tela toda no iPhone (notch / barra inferior); as áreas seguras são tratadas no CSS
   viewportFit: "cover",
   // cor da barra do navegador = cor do cabeçalho; o script de tema troca para preto no modo escuro
-  themeColor: "#ffffff",
+  themeColor: "#f4f4f1",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
