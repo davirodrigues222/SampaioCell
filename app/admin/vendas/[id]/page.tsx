@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { OrderDetail } from "@/components/admin/orders";
 
-export const metadata: Metadata = { title: "Pedido" };
+export const metadata: Metadata = { title: "Venda" };
 
-export default async function OrderPage({ params }: PageProps<"/admin/pedidos/[id]">) {
+export default async function SalePage({ params }: PageProps<"/admin/vendas/[id]">) {
   const { id } = await params;
   return <OrderDetail id={id} />;
 }

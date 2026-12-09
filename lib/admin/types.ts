@@ -36,7 +36,7 @@ export type StockMove = {
 };
 
 export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado" | "devolvido";
-export type OrderChannel = "whatsapp" | "online";
+export type OrderChannel = "whatsapp" | "online" | "balcao";
 export type PaymentMethod = "a-combinar" | "pix" | "dinheiro" | "cartao" | "mercado-pago";
 
 export type OrderItem = {
@@ -57,6 +57,8 @@ export type Order = {
   customer: { name: string; phone: string; city: string };
   items: OrderItem[];
   shipping: number;
+  /** Desconto dado na venda (balcão). */
+  discount: number;
   payment: PaymentMethod;
   paid: boolean;
   /** Estoque já foi baixado (acontece ao confirmar). */

@@ -30,7 +30,10 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const itemsValue = Math.round(items.reduce((s, it, i) => s + it.price * lines[i].quantity, 0) * 100) / 100;
+  // desconto da venda é repartido na proporção dos itens devolvidos
+  const fullSubtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
+  const discountFactor = fullSubtotal > 0 ? (fullSubtotal - order.discount) / fullSubtotal : 1;
+  const itemsValue = Math.round(items.reduce((s, it, i) => s + it.price * lines[i].quantity, 0) * discountFactor * 100) / 100;
   const refundValue = refund === null ? itemsValue : Number(refund.replace(",", "."));
   const max = orderTotal(order);
   const units = lines.reduce((s, l) => s + l.quantity, 0);

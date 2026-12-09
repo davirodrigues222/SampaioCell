@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { OrdersList } from "@/components/admin/orders";
 
-export const metadata: Metadata = { title: "Pedidos" };
+export const metadata: Metadata = { title: "Vendas" };
 
-export default function OrdersPage() {
+export default function SalesPage() {
   return <OrdersList />;
 }

@@ -28,7 +28,7 @@ type NavItem = { href: string; label: string; short?: string; icon: LucideIcon; 
 
 const nav: NavItem[] = [
   { href: "/admin", label: "Painel", icon: LayoutDashboard, mobile: true },
-  { href: "/admin/pedidos", label: "Pedidos", icon: ShoppingBag, mobile: true },
+  { href: "/admin/vendas", label: "Vendas", icon: ShoppingBag, mobile: true },
   { href: "/admin/os", label: "Ordens de serviço", short: "OS", icon: Wrench, mobile: true },
   { href: "/admin/produtos", label: "Produtos", icon: Package, mobile: true },
   { href: "/admin/estoque", label: "Estoque", icon: Boxes },
@@ -68,7 +68,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   const newOrders = data.orders.filter((o) => o.status === "novo").length;
-  const badges: Record<string, number> = { "/admin/pedidos": newOrders };
+  const badges: Record<string, number> = { "/admin/vendas": newOrders };
 
   return (
     <div className="flex min-h-full flex-1">

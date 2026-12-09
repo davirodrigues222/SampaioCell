@@ -24,6 +24,7 @@ export const orderNext: Partial<Record<OrderStatus, OrderStatus>> = {
 export const orderChannel: Record<OrderChannel, string> = {
   whatsapp: "WhatsApp (Fortaleza)",
   online: "Online (envio)",
+  balcao: "Balcão (na loja)",
 };
 
 export const paymentMethod: Record<PaymentMethod, string> = {
@@ -73,6 +74,6 @@ export const stockReason: Record<StockReason, string> = {
 };
 
 export const financeCategories = {
-  entrada: ["Venda no balcão", "Pedido do site", "Assistência técnica", "Outras entradas"],
+  entrada: ["Assistência técnica", "Outras entradas"],
   saida: ["Mercadoria / fornecedor", "Peças de reparo", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
 } as const;

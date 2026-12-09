@@ -39,7 +39,10 @@ export function Dashboard() {
           <Link href="/admin/os/nova" className={btn.blue}>
             <Plus className="size-4" aria-hidden /> Nova OS
           </Link>
-          <Link href="/admin/financeiro?novo=1" className={btn.secondary}>
+          <Link href="/admin/vendas/nova" className={btn.primary}>
+            <ShoppingBag className="size-4" aria-hidden /> Nova venda
+          </Link>
+          <Link href="/admin/financeiro?novo=1" className={`${btn.secondary} max-sm:hidden`}>
             <Wallet className="size-4" aria-hidden /> Lançar no caixa
           </Link>
           <Link href="/admin/produtos/novo" className={`${btn.secondary} max-sm:hidden`}>
@@ -52,7 +55,7 @@ export function Dashboard() {
         <StatTile label="Entradas hoje" value={formatPrice(todayIn)} icon={TrendingUp} href="/admin/financeiro" />
         <StatTile label="Saldo do mês" value={formatPrice(monthBalance)} hint="entradas − saídas" icon={Wallet} href="/admin/financeiro" />
         <StatTile label="OS em aberto" value={String(openOs.length)} hint={plural(openOs.filter((s) => s.status === "pronto").length, "pronta", "prontas") + " para retirar"} icon={Wrench} href="/admin/os" />
-        <StatTile label="Pedidos novos" value={String(newOrders.length)} hint="esperando confirmação" icon={ShoppingBag} href="/admin/pedidos" />
+        <StatTile label="Pedidos novos" value={String(newOrders.length)} hint="esperando confirmação" icon={ShoppingBag} href="/admin/vendas" />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -78,12 +81,12 @@ export function Dashboard() {
           )}
         </Card>
 
-        <Card title="Pedidos novos" action={<SeeAll href="/admin/pedidos" />}>
+        <Card title="Pedidos novos" action={<SeeAll href="/admin/vendas" />}>
           {newOrders.length ? (
             <ul className="divide-y divide-line">
               {newOrders.map((o) => (
                 <li key={o.id}>
-                  <Link href={`/admin/pedidos/${o.id}`} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
+                  <Link href={`/admin/vendas/${o.id}`} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">
                         <span className="text-muted tabular-nums">#{o.number}</span> {o.customer.name}

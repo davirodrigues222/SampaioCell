@@ -14,6 +14,7 @@ import type {
   FinanceEntry,
   Order,
   OrderStatus,
+  PaymentMethod,
   ServiceOrder,
   ServiceStatus,
   StockMove,
@@ -57,6 +58,7 @@ function toOrder(r: any): Order {
     customer: { name: r.customer_name, phone: r.customer_phone, city: r.customer_city },
     items: (r.order_items ?? []).map((i: any) => ({ id: i.id, productId: i.product_id ?? "", name: i.name, price: Number(i.price), quantity: i.quantity })),
     shipping: Number(r.shipping),
+    discount: Number(r.discount ?? 0),
     payment: r.payment,
     paid: r.paid,
     stockTaken: r.stock_taken,
@@ -200,8 +202,8 @@ export function useAdminError() {
 
 /* ---------- Utilidades ---------- */
 
-export function orderTotal(o: Pick<Order, "items" | "shipping">) {
-  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping;
+export function orderTotal(o: Pick<Order, "items" | "shipping" | "discount">) {
+  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping - o.discount;
   return Math.round(total * 100) / 100; // evita 139,70000000000002
 }
 
@@ -385,17 +387,29 @@ export const adminActions = {
     await reloadAdminData();
   },
 
-  /** Venda no balcão com produtos: baixa o estoque e lança no caixa de uma vez (tudo ou nada). */
-  async registerCounterSale(sale: { items: { productId: string; quantity: number }[]; amount: number; description?: string; date: string }) {
-    check(
-      await supabaseBrowser().rpc("register_counter_sale", {
-        p_items: sale.items,
-        p_amount: sale.amount,
-        p_description: sale.description ?? null,
-        p_date: sale.date,
-      }),
+  /** Venda no balcão: baixa o estoque, entra no caixa e já nasce entregue. Devolve o id da venda. */
+  async createCounterSale(sale: {
+    items: { productId: string; quantity: number }[];
+    payment: PaymentMethod;
+    discount: number;
+    customerName?: string;
+    customerPhone?: string;
+    notes?: string;
+  }): Promise<string> {
+    const row = check(
+      await supabaseBrowser()
+        .rpc("create_counter_sale", {
+          p_items: sale.items,
+          p_payment: sale.payment,
+          p_discount: sale.discount,
+          p_customer_name: sale.customerName ?? null,
+          p_customer_phone: sale.customerPhone ?? null,
+          p_notes: sale.notes ?? null,
+        })
+        .single<{ id: string }>(),
     );
     await afterCatalogChange();
+    return row.id;
   },
 
   /** Apaga o lançamento; venda com produtos devolve os itens ao estoque. */

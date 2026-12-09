@@ -2,52 +2,103 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Ban, Check, MessageCircle, Package, PackageCheck, PackageX, Search, ShoppingBag, Truck, Undo2 } from "lucide-react";
+import { ArrowRight, Ban, Check, MessageCircle, Package, PackageCheck, PackageX, Plus, Search, ShoppingBag, Store, Truck, Undo2 } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { customerWhatsapp, formatDateTime, formatRelative } from "@/lib/admin/format";
 import { orderChannel, orderNext, orderStatus, paymentMethod } from "@/lib/admin/labels";
 import { adminActions, orderTotal, useAdminData } from "@/lib/admin/store";
 import { runOrAlert, useAction } from "./use-action";
 import { OrderReturnDialog } from "./order-return";
-import type { Order, OrderStatus } from "@/lib/admin/types";
+import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertos" | OrderStatus | "todos";
+type Origin = "todas" | "site" | "balcao";
+
+const originOf = (c: OrderChannel): Exclude<Origin, "todas"> => (c === "balcao" ? "balcao" : "site");
+
+function ChannelIcon({ channel }: { channel: OrderChannel }) {
+  const style =
+    channel === "balcao"
+      ? "bg-brand-orange/15 text-accent"
+      : channel === "online"
+        ? "bg-brand-blue/12 text-accent-2"
+        : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300";
+  const Icon = channel === "balcao" ? Store : channel === "online" ? Truck : MessageCircle;
+  return (
+    <span className={`hidden size-10 shrink-0 items-center justify-center rounded-full sm:inline-flex ${style}`}>
+      <Icon className="size-5" aria-hidden />
+    </span>
+  );
+}
 
 /* ---------- Lista ---------- */
 
 export function OrdersList() {
   const data = useAdminData();
-  const [filter, setFilter] = useState<Filter>("abertos");
+  const [filter, setFilter] = useState<Filter>("todos");
+  const [origin, setOrigin] = useState<Origin>("todas");
   const [query, setQuery] = useState("");
   if (!data) return <AdminLoading />;
 
   const isOpen = (s: OrderStatus) => s !== "entregue" && s !== "cancelado" && s !== "devolvido";
   const q = query.trim().toLowerCase();
-  const orders = data.orders
+  const byOrigin = data.orders.filter((o) => origin === "todas" || originOf(o.channel) === origin);
+  const orders = byOrigin
     .filter((o) => (filter === "todos" ? true : filter === "abertos" ? isOpen(o.status) : o.status === filter))
     .filter((o) => !q || o.customer.name.toLowerCase().includes(q) || String(o.number).includes(q))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const count = (f: Filter) =>
-    data.orders.filter((o) => (f === "todos" ? true : f === "abertos" ? isOpen(o.status) : o.status === f)).length;
+    byOrigin.filter((o) => (f === "todos" ? true : f === "abertos" ? isOpen(o.status) : o.status === f)).length;
 
-  const options: { value: Filter; label: string; count?: number }[] = [
+  const allOptions: { value: Filter; label: string; count?: number }[] = [
+    { value: "todos", label: "Todas", count: count("todos") },
     { value: "abertos", label: "Em aberto", count: count("abertos") },
     { value: "novo", label: "Novos", count: count("novo") },
     { value: "enviado", label: "Enviados", count: count("enviado") },
     { value: "entregue", label: "Entregues", count: count("entregue") },
     { value: "cancelado", label: "Cancelados", count: count("cancelado") },
     { value: "devolvido", label: "Devolvidos", count: count("devolvido") },
-    { value: "todos", label: "Todos", count: count("todos") },
   ];
+  // venda no balcão já nasce entregue: só faz sentido "todas" e "devolvidas"
+  const options = origin === "balcao" ? allOptions.filter((o) => o.value === "todos" || o.value === "devolvido") : allOptions;
+  const countOrigin = (o: Origin) => data.orders.filter((x) => o === "todas" || originOf(x.channel) === o).length;
 
   return (
     <>
-      <PageTitle title="Pedidos" description="Pedidos feitos pelo site: WhatsApp (Fortaleza) e online (com envio)." />
+      <PageTitle
+        title="Vendas"
+        description="Tudo o que foi vendido: pedidos do site e vendas no balcão da loja."
+        actions={
+          <Link href="/admin/vendas/nova" className={btn.primary}>
+            <Plus className="size-4" aria-hidden /> Nova venda
+          </Link>
+        }
+      />
       <div className="mb-4 space-y-3">
-        <SearchBox value={query} onChange={setQuery} placeholder="Buscar por cliente ou nº do pedido" />
-        <FilterPills label="Filtrar pedidos" options={options} value={filter} onChange={setFilter} />
+        <div role="group" aria-label="Origem da venda" className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-card p-1 sm:inline-grid sm:w-auto">
+          {([
+            ["todas", "Todas"],
+            ["site", "Pedidos do site"],
+            ["balcao", "Balcão"],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={origin === value}
+              onClick={() => {
+                setOrigin(value);
+                if (value === "balcao" && filter !== "todos" && filter !== "devolvido") setFilter("todos");
+              }}
+              className={`pressable min-h-10 rounded-xl px-3 text-sm font-semibold whitespace-nowrap ${origin === value ? "bg-text text-surface" : "text-muted hover:bg-text/5"}`}
+            >
+              {label} <span className={`tabular-nums ${origin === value ? "opacity-70" : ""}`}>{countOrigin(value)}</span>
+            </button>
+          ))}
+        </div>
+        <SearchBox value={query} onChange={setQuery} placeholder="Buscar por cliente ou nº da venda" />
+        <FilterPills label="Filtrar por situação" options={options} value={filter} onChange={setFilter} />
       </div>
 
       <Card>
@@ -55,10 +106,8 @@ export function OrdersList() {
           <ul className="divide-y divide-line">
             {orders.map((o) => (
               <li key={o.id}>
-                <Link href={`/admin/pedidos/${o.id}`} className="flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
-                  <span className={`hidden size-10 shrink-0 items-center justify-center rounded-full sm:inline-flex ${o.channel === "online" ? "bg-brand-blue/12 text-accent-2" : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"}`}>
-                    {o.channel === "online" ? <Truck className="size-5" aria-hidden /> : <MessageCircle className="size-5" aria-hidden />}
-                  </span>
+                <Link href={`/admin/vendas/${o.id}`} className="flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
+                  <ChannelIcon channel={o.channel} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">
                       <span className="text-muted tabular-nums">#{o.number}</span> {o.customer.name}
@@ -76,7 +125,7 @@ export function OrdersList() {
             ))}
           </ul>
         ) : (
-          <EmptyState icon={ShoppingBag} title="Nenhum pedido aqui" text="Mude o filtro ou a busca." />
+          <EmptyState icon={ShoppingBag} title="Nenhuma venda aqui" text="Mude o filtro ou a busca." />
         )}
       </Card>
     </>
@@ -112,8 +161,8 @@ export function OrderDetail({ id }: { id: string }) {
   if (!order) {
     return (
       <>
-        <PageTitle title="Pedido não encontrado" back={{ href: "/admin/pedidos", label: "Pedidos" }} />
-        <Card><EmptyState icon={ShoppingBag} title="Este pedido não existe" text="Confira o número ou volte para a lista de pedidos." /></Card>
+        <PageTitle title="Venda não encontrada" back={{ href: "/admin/vendas", label: "Vendas" }} />
+        <Card><EmptyState icon={ShoppingBag} title="Esta venda não existe" text="Confira o número ou volte para a lista de vendas." /></Card>
       </>
     );
   }
@@ -124,13 +173,14 @@ export function OrderDetail({ id }: { id: string }) {
     order.status === "separado" && order.channel === "online" ? "enviado" : orderNext[order.status];
   const closed = order.status === "entregue" || order.status === "cancelado" || order.status === "devolvido";
   const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0);
+  const counter = order.channel === "balcao";
 
   return (
     <>
       <PageTitle
-        title={`Pedido #${order.number}`}
-        back={{ href: "/admin/pedidos", label: "Pedidos" }}
-        description={<>Feito em {formatDateTime(order.createdAt)} · {orderChannel[order.channel]}</>}
+        title={`${counter ? "Venda" : "Pedido"} #${order.number}`}
+        back={{ href: "/admin/vendas", label: "Vendas" }}
+        description={<>{counter ? "Feita" : "Feito"} em {formatDateTime(order.createdAt)} · {orderChannel[order.channel]}</>}
         actions={<Badge tone={st.tone}>{st.label}</Badge>}
       />
 
@@ -183,7 +233,7 @@ export function OrderDetail({ id }: { id: string }) {
           <Card title="Itens">
             <ul className="divide-y divide-line">
               {order.items.map((i) => (
-                <li key={i.productId} className="flex items-center gap-3 px-4 py-3 md:px-5">
+                <li key={i.id ?? i.productId} className="flex items-center gap-3 px-4 py-3 md:px-5">
                   <Package className="size-5 shrink-0 text-muted" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{i.name}</span>
@@ -195,7 +245,8 @@ export function OrderDetail({ id }: { id: string }) {
             </ul>
             <dl className="space-y-1 border-t border-line px-4 py-3 text-sm md:px-5">
               <Row label="Subtotal" value={formatPrice(subtotal)} />
-              <Row label="Frete" value={order.shipping ? formatPrice(order.shipping) : "—"} />
+              {!counter && <Row label="Frete" value={order.shipping ? formatPrice(order.shipping) : "—"} />}
+              {order.discount > 0 && <Row label="Desconto" value={`− ${formatPrice(order.discount)}`} />}
               <div className="flex justify-between pt-1 text-base font-bold">
                 <dt>Total</dt>
                 <dd className="tabular-nums">{formatPrice(orderTotal(order))}</dd>
@@ -210,16 +261,18 @@ export function OrderDetail({ id }: { id: string }) {
           <Card title="Cliente">
             <div className="space-y-1 px-4 py-3 text-sm md:px-5">
               <p className="font-semibold">{order.customer.name}</p>
-              <p className="text-muted">{order.customer.phone}</p>
-              <p className="text-muted">{order.customer.city}</p>
+              {order.customer.phone && <p className="text-muted">{order.customer.phone}</p>}
+              {order.customer.city && <p className="text-muted">{order.customer.city}</p>}
+              {order.customer.phone && (
               <a
-                href={customerWhatsapp(order.customer.phone, `Olá, ${order.customer.name.split(" ")[0]}! Aqui é da Sampaio Cell, sobre o seu pedido #${order.number}.`)}
+                href={customerWhatsapp(order.customer.phone, `Olá, ${order.customer.name.split(" ")[0]}! Aqui é da Sampaio Cell, sobre ${counter ? "a sua compra" : "o seu pedido"} #${order.number}.`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`${btn.secondary} mt-3 w-full`}
               >
                 <MessageCircle className="size-4" aria-hidden /> Chamar no WhatsApp
               </a>
+              )}
             </div>
           </Card>
 
