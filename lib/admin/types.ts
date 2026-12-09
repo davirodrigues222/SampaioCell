@@ -1,0 +1,119 @@
+/**
+ * Tipos do painel administrativo.
+ * Fase 3 (demonstração): os dados vivem no navegador (localStorage).
+ * Fase 4: estes mesmos formatos viram tabelas no Supabase.
+ */
+import type { Product } from "@/lib/catalog";
+
+export type AdminRole = "dono" | "tecnico";
+
+export type AdminUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+};
+
+export type AdminProduct = Product & {
+  /** Preço de custo (para calcular margem). Opcional. */
+  cost?: number;
+  /** Produto aparece no site? */
+  active: boolean;
+  /** Alerta de estoque baixo a partir desta quantidade. */
+  minStock: number;
+};
+
+export type StockReason = "compra" | "venda" | "pedido" | "ajuste" | "devolucao";
+
+export type StockMove = {
+  id: string;
+  productId: string;
+  /** Positivo = entrou no estoque; negativo = saiu. */
+  delta: number;
+  reason: StockReason;
+  note?: string;
+  at: string; // ISO
+  by: string; // nome de quem fez
+};
+
+export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado";
+export type OrderChannel = "whatsapp" | "online";
+export type PaymentMethod = "pix" | "dinheiro" | "cartao" | "mercado-pago";
+
+export type OrderItem = {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+};
+
+export type Order = {
+  id: string;
+  number: number;
+  createdAt: string;
+  channel: OrderChannel;
+  status: OrderStatus;
+  customer: { name: string; phone: string; city: string };
+  items: OrderItem[];
+  shipping: number;
+  payment: PaymentMethod;
+  paid: boolean;
+  /** Estoque já foi baixado (acontece ao confirmar). */
+  stockTaken: boolean;
+  trackingCode?: string;
+  notes?: string;
+  history: { status: OrderStatus; at: string; by: string }[];
+};
+
+export type ServiceStatus =
+  | "recebido"
+  | "em-analise"
+  | "aguardando-aprovacao"
+  | "em-reparo"
+  | "pronto"
+  | "entregue"
+  | "sem-conserto";
+
+export type ServiceOrder = {
+  id: string;
+  number: number;
+  createdAt: string;
+  customer: { name: string; phone: string };
+  device: { type: "celular" | "tablet"; brand: string; model: string };
+  problem: string;
+  /** O que o cliente deixou junto (capinha, chip, carregador…). */
+  accessories?: string;
+  /** Valor do serviço combinado com o cliente. */
+  price?: number;
+  /** Custo das peças. */
+  partsCost?: number;
+  status: ServiceStatus;
+  /** Observação que o cliente vê na consulta pública. */
+  publicNote?: string;
+  /** Anotações internas (não aparecem para o cliente). */
+  internalNote?: string;
+  deliveredAt?: string;
+  history: { status: ServiceStatus; at: string; by: string; note?: string }[];
+};
+
+export type FinanceType = "entrada" | "saida";
+
+export type FinanceEntry = {
+  id: string;
+  type: FinanceType;
+  category: string;
+  description: string;
+  amount: number;
+  date: string; // ISO
+  /** Lançamento automático gerado por um pedido ou OS. */
+  ref?: { kind: "pedido" | "os"; id: string; number: number };
+};
+
+export type AdminData = {
+  version: 1;
+  products: AdminProduct[];
+  stockMoves: StockMove[];
+  orders: Order[];
+  serviceOrders: ServiceOrder[];
+  finance: FinanceEntry[];
+};
