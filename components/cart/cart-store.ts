@@ -16,7 +16,8 @@ export type CartItem = {
   maxQuantity: number;
 };
 
-const STORAGE_KEY = "sampaiocell:sacola:v1";
+// v2: produtos passaram a vir do banco (ids novos); sacolas antigas são descartadas
+const STORAGE_KEY = "sampaiocell:sacola:v2";
 const EMPTY: CartItem[] = [];
 
 let items: CartItem[] = EMPTY;

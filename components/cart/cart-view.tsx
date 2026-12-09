@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { store } from "@/lib/store-info";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "../icons";
 import { CartSkeleton } from "../skeletons";
@@ -13,10 +14,12 @@ import { StickyBar, useOffscreen } from "./sticky-buy-bar";
 
 type Delivery = "local" | "nacional";
 
-function buildOrderMessage(items: CartItem[], name: string, delivery: Delivery) {
+function buildOrderMessage(items: CartItem[], name: string, delivery: Delivery, orderNumber?: number) {
   const lines = items.map((i) => `• ${i.quantity}x ${i.name} — ${formatPrice(i.price * i.quantity)}`);
   return [
-    `Olá, ${store.name}! Gostaria de fazer este pedido pelo site:`,
+    orderNumber
+      ? `Olá, ${store.name}! Fiz o pedido nº ${orderNumber} pelo site:`
+      : `Olá, ${store.name}! Gostaria de fazer este pedido pelo site:`,
     "",
     ...lines,
     "",
@@ -38,10 +41,17 @@ const noopSubscribe = () => () => {};
 const stepButton =
   "pressable flex size-11 items-center justify-center rounded-full hover:bg-text/5 active:bg-text/10 disabled:opacity-40";
 
+/** Erros de validação que vêm do banco e o cliente consegue corrigir. */
+const fixableErrors = ["informe seu nome", "telefone inválido", "nenhum produto disponível"];
+
 export function CartView() {
   const items = useCart();
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("");
   const [delivery, setDelivery] = useState<Delivery>("local");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   // a sacola fica no navegador: até a página "acordar" no cliente, mostra o esqueleto em vez de "vazia"
   const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const finalizeOffscreen = useOffscreen("finalizar", hydrated && items.length > 0);
@@ -66,7 +76,34 @@ export function CartView() {
 
   const total = cartTotal(items);
   const count = cartCount(items);
-  const orderUrl = whatsappUrl(buildOrderMessage(items, name, delivery));
+
+  /** Grava o pedido no painel da loja e abre o WhatsApp com o número dele. */
+  async function finalize() {
+    if (sending) return;
+    if (name.trim().length < 2 || phone.replace(/\D/g, "").length < 10) {
+      setError("Informe seu nome e WhatsApp com DDD para a loja confirmar o pedido.");
+      document.getElementById("finalizar")?.scrollIntoView({ block: "center" });
+      return;
+    }
+    setSending(true);
+    setError("");
+    const { data, error: rpcError } = await supabaseBrowser().rpc("create_site_order", {
+      p_name: name.trim(),
+      p_phone: phone.trim(),
+      p_city: delivery === "local" ? "Fortaleza/RMF" : city.trim(),
+      p_channel: delivery === "local" ? "whatsapp" : "online",
+      p_items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
+    });
+    if (rpcError && fixableErrors.some((m) => rpcError.message.includes(m))) {
+      setSending(false);
+      setError(rpcError.message.charAt(0).toUpperCase() + rpcError.message.slice(1) + ".");
+      return;
+    }
+    // mesmo se a gravação falhar (sem internet, etc.), o cliente segue para o WhatsApp: a venda não se perde
+    const message = buildOrderMessage(items, name, delivery, rpcError ? undefined : (data as number));
+    if (!rpcError) cart.clear();
+    window.location.href = whatsappUrl(message);
+  }
 
   return (
     <div className="grid gap-6 md:gap-8 lg:grid-cols-[1fr_380px]">
@@ -157,27 +194,60 @@ export function CartView() {
         </fieldset>
 
         <label className="block">
-          <span className="text-sm font-semibold">Seu nome (opcional)</span>
+          <span className="text-sm font-semibold">Seu nome</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            required
             autoComplete="name"
             autoCapitalize="words"
-            enterKeyHint="done"
+            enterKeyHint="next"
             className="mt-2 h-12 w-full rounded-xl border border-line bg-surface px-4 focus:border-brand-orange focus:outline-none"
           />
         </label>
+        <label className="block">
+          <span className="text-sm font-semibold">Seu WhatsApp (com DDD)</span>
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            required
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel-national"
+            placeholder="(85) 9 0000-0000"
+            enterKeyHint={delivery === "nacional" ? "next" : "done"}
+            className="mt-2 h-12 w-full rounded-xl border border-line bg-surface px-4 focus:border-brand-orange focus:outline-none"
+          />
+        </label>
+        {delivery === "nacional" && (
+          <label className="block">
+            <span className="text-sm font-semibold">Cidade / estado</span>
+            <input
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              autoComplete="address-level2"
+              placeholder="Ex.: Recife/PE"
+              enterKeyHint="done"
+              className="mt-2 h-12 w-full rounded-xl border border-line bg-surface px-4 focus:border-brand-orange focus:outline-none"
+            />
+          </label>
+        )}
 
-        <a
+        {error && (
+          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
+            {error}
+          </p>
+        )}
+        <button
           id="finalizar"
-          href={orderUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#25D366] font-semibold text-black hover:brightness-110 active:brightness-95"
+          type="button"
+          onClick={finalize}
+          disabled={sending}
+          className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#25D366] font-semibold text-black hover:brightness-110 active:brightness-95 disabled:opacity-70"
         >
           <WhatsAppIcon className="size-5" />
-          Finalizar pedido no WhatsApp
-        </a>
+          {sending ? "Enviando pedido…" : "Finalizar pedido no WhatsApp"}
+        </button>
         <p className="text-xs leading-relaxed text-muted">
           Você será direcionado ao WhatsApp da loja com o resumo do pedido para combinar pagamento (Pix, cartão
           ou dinheiro) e retirada.
@@ -193,16 +263,16 @@ export function CartView() {
           </p>
           <p className="text-lg leading-tight font-bold tabular-nums">{formatPrice(total)}</p>
         </div>
-        <a
-          href={orderUrl}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
+          onClick={finalize}
+          disabled={sending}
           tabIndex={finalizeOffscreen ? undefined : -1}
-          className="pressable flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 font-semibold text-black active:brightness-95"
+          className="pressable flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 font-semibold text-black active:brightness-95 disabled:opacity-70"
         >
           <WhatsAppIcon className="size-5 shrink-0" />
-          Finalizar
-        </a>
+          {sending ? "Enviando…" : "Finalizar"}
+        </button>
       </StickyBar>
     </div>
   );
