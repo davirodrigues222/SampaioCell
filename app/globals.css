@@ -130,9 +130,12 @@ body {
   color: var(--text);
   /* Proteção extra contra rolagem lateral; a causa de cada estouro é corrigida no componente. */
   overflow-x: clip;
-  /* espaço para a barra inferior no celular não cobrir o fim da página */
-  padding-bottom: var(--bottom-nav);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Site público: espaço para a barra inferior no celular não cobrir o fim da página */
+body:has([data-site]) {
+  padding-bottom: var(--bottom-nav);
 }
 
 /* Páginas com barra de ação fixa (produto, sacola): mais espaço no fim para ela não cobrir o rodapé */
