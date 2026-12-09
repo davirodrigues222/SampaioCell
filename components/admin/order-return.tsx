@@ -30,9 +30,9 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // desconto da venda é repartido na proporção dos itens devolvidos
+  // desconto e acréscimo da venda são repartidos na proporção dos itens devolvidos
   const fullSubtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
-  const discountFactor = fullSubtotal > 0 ? (fullSubtotal - order.discount) / fullSubtotal : 1;
+  const discountFactor = fullSubtotal > 0 ? (fullSubtotal - order.discount + order.surcharge) / fullSubtotal : 1;
   const itemsValue = Math.round(items.reduce((s, it, i) => s + it.price * lines[i].quantity, 0) * discountFactor * 100) / 100;
   const refundValue = refund === null ? itemsValue : Number(refund.replace(",", "."));
   const max = orderTotal(order);
@@ -142,7 +142,7 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
 
           <Field
             label="Valor devolvido ao cliente"
-            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}`}
+            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}${order.fee ? " A taxa da maquininha não volta: a operadora fica com ela." : ""}`}
           >
             <input
               inputMode="decimal"

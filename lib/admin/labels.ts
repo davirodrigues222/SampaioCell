@@ -1,4 +1,4 @@
-import type { OrderChannel, OrderStatus, PaymentMethod, ServiceStatus, StockReason } from "./types";
+import type { OrderChannel, OrderStatus, PaymentKind, PaymentMethod, ServiceStatus, StockReason } from "./types";
 
 /** Tom visual do selo de status. */
 export type Tone = "neutral" | "info" | "warning" | "success" | "danger" | "brand";
@@ -33,6 +33,14 @@ export const paymentMethod: Record<PaymentMethod, string> = {
   dinheiro: "Dinheiro",
   cartao: "Cartão",
   "mercado-pago": "Mercado Pago",
+  outro: "Outro",
+};
+
+export const paymentKind: Record<PaymentKind, string> = {
+  dinheiro: "Dinheiro",
+  pix: "Pix",
+  cartao: "Cartão / maquininha",
+  outro: "Outro",
 };
 
 export const serviceStatus: Record<ServiceStatus, { label: string; tone: Tone; publicText: string }> = {
@@ -75,5 +83,5 @@ export const stockReason: Record<StockReason, string> = {
 
 export const financeCategories = {
   entrada: ["Assistência técnica", "Outras entradas"],
-  saida: ["Mercadoria / fornecedor", "Peças de reparo", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
+  saida: ["Taxas de cartão", "Mercadoria / fornecedor", "Peças de reparo", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
 } as const;

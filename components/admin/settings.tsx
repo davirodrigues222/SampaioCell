@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, LogOut, UserRound } from "lucide-react";
 import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { PaymentSettings } from "./payment-settings";
 import { AdminLoading, Card, PageTitle } from "./ui";
 
 const rowClass = "pressable flex min-h-14 w-full items-center gap-3 px-4 text-left font-semibold hover:bg-text/5 md:px-5";
@@ -16,7 +17,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageTitle title="Configurações" description="Sua conta, aparência do painel e acesso ao site." />
+      <PageTitle title="Configurações" description="Sua conta, formas de pagamento, aparência do painel e acesso ao site." />
 
       <div className="max-w-xl space-y-4">
         <Card title="Conta">
@@ -31,6 +32,8 @@ export function SettingsPage() {
             </div>
           </div>
         </Card>
+
+        <PaymentSettings />
 
         <Card title="Aparência">
           <div className="px-2 py-2 md:px-3">

@@ -1,17 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Minus, PackageSearch, Plus, ShoppingBag, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { paymentMethod } from "@/lib/admin/labels";
+import { computeFee, describeFee } from "@/lib/admin/fees";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import type { PaymentMethod } from "@/lib/admin/types";
 import { ProductPicker, type PickedLine } from "./product-picker";
 import { useAction } from "./use-action";
 import { AdminLoading, Card, EmptyState, Field, PageTitle, btn, iconBtn, inputClass, textareaClass } from "./ui";
 
-const payments: PaymentMethod[] = ["pix", "dinheiro", "cartao"];
 const parseMoney = (s: string) => (s.trim() ? Number(s.replace(/\./g, "").replace(",", ".")) : 0);
 
 /** Venda feita na loja física: escolhe os produtos, a forma de pagamento e pronto. */
@@ -21,7 +20,9 @@ export function NewCounterSale() {
   const action = useAction();
   const [lines, setLines] = useState<PickedLine[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [payment, setPayment] = useState<PaymentMethod | null>(null);
+  const [methodId, setMethodId] = useState<string | null>(null);
+  const [optionId, setOptionId] = useState("");
+  const [passFee, setPassFee] = useState(false);
   const [discount, setDiscount] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -30,7 +31,12 @@ export function NewCounterSale() {
 
   const subtotal = Math.round(lines.reduce((s, l) => s + l.product.price * l.quantity, 0) * 100) / 100;
   const discountValue = parseMoney(discount);
-  const total = Math.round((subtotal - (Number.isFinite(discountValue) ? discountValue : 0)) * 100) / 100;
+  const base = Math.max(Math.round((subtotal - (Number.isFinite(discountValue) ? discountValue : 0)) * 100) / 100, 0);
+  const method = data.paymentMethods.find((m) => m.id === methodId);
+  const option = method ? (method.options.length === 1 ? method.options[0] : method.options.find((o) => o.id === optionId)) : undefined;
+  const hasFee = !!option && (option.percent > 0 || option.fixed > 0);
+  const calc = computeFee(base, option, passFee && hasFee);
+  const total = calc.gross;
   const units = lines.reduce((s, l) => s + l.quantity, 0);
 
   const setQty = (id: string, quantity: number) =>
@@ -39,15 +45,18 @@ export function NewCounterSale() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lines.length) return action.setError("Escolha os produtos vendidos.");
-    if (!payment) return action.setError("Escolha a forma de pagamento.");
+    if (!method) return action.setError("Escolha a forma de pagamento.");
+    if (!option) return action.setError("Escolha a opção de pagamento (débito, crédito...).");
     if (!Number.isFinite(discountValue) || discountValue < 0) return action.setError("Desconto inválido.");
     if (discountValue >= subtotal) return action.setError("O desconto não pode ser igual ou maior que o total.");
     let id = "";
     const ok = await action.run(async () => {
       id = await adminActions.createCounterSale({
         items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
-        payment,
+        methodId: method.id,
+        optionId: option.id,
         discount: Math.round(discountValue * 100) / 100,
+        passFee: passFee && hasFee,
         customerName: name.trim() || undefined,
         customerPhone: phone.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -105,23 +114,51 @@ export function NewCounterSale() {
             <div className="space-y-4 px-4 py-4 md:px-5">
               <div>
                 <p id="pagamento-label" className="mb-1.5 text-sm font-semibold">Forma de pagamento</p>
-                <div role="group" aria-labelledby="pagamento-label" className="grid grid-cols-3 gap-2">
-                  {payments.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      aria-pressed={payment === p}
-                      onClick={() => setPayment(p)}
-                      className={`pressable min-h-11 rounded-xl border text-sm font-semibold ${payment === p ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
-                    >
-                      {paymentMethod[p]}
-                    </button>
-                  ))}
-                </div>
+                {data.paymentMethods.length ? (
+                  <div role="group" aria-labelledby="pagamento-label" className="grid grid-cols-2 gap-2">
+                    {data.paymentMethods.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={methodId === m.id}
+                        onClick={() => {
+                          setMethodId(m.id);
+                          setOptionId(m.options.length === 1 ? m.options[0].id : "");
+                        }}
+                        className={`pressable min-h-11 rounded-xl border px-2 text-sm font-semibold ${methodId === m.id ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
+                      >
+                        {m.name}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">
+                    Nenhuma forma cadastrada. Cadastre em <Link href="/admin/configuracoes" className="font-semibold text-text underline">Configurações</Link>.
+                  </p>
+                )}
               </div>
+              {method && method.options.length > 1 && (
+                <Field label="Como o cliente pagou?">
+                  <select value={optionId} onChange={(e) => setOptionId(e.target.value)} className={inputClass}>
+                    <option value="" disabled>Escolha…</option>
+                    {method.options.map((o) => (
+                      <option key={o.id} value={o.id}>{o.label} ({describeFee(o)})</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <Field label="Desconto (R$)" hint="Opcional.">
                 <input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" placeholder="0,00" autoComplete="off" className={`${inputClass} tabular-nums`} />
               </Field>
+              {hasFee && (
+                <label className="flex min-h-11 items-start gap-3 text-sm">
+                  <input type="checkbox" checked={passFee} onChange={(e) => setPassFee(e.target.checked)} className="mt-0.5 size-5 accent-brand-orange" />
+                  <span>
+                    <span className="font-semibold">Repassar a taxa para o cliente</span>
+                    <span className="block text-muted">O cliente paga um pouco a mais e a loja recebe o valor cheio da venda.</span>
+                  </span>
+                </label>
+              )}
               <dl className="space-y-1 border-t border-line pt-3 text-sm">
                 <div className="flex justify-between text-muted">
                   <dt>Subtotal ({units} {units === 1 ? "item" : "itens"})</dt>
@@ -133,10 +170,28 @@ export function NewCounterSale() {
                     <dd className="tabular-nums">− {formatPrice(discountValue)}</dd>
                   </div>
                 )}
+                {calc.surcharge > 0 && (
+                  <div className="flex justify-between text-muted">
+                    <dt>Acréscimo (taxa repassada)</dt>
+                    <dd className="tabular-nums">+ {formatPrice(calc.surcharge)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between pt-1 text-base font-bold">
-                  <dt>Total</dt>
-                  <dd className="tabular-nums">{formatPrice(Math.max(total, 0))}</dd>
+                  <dt>Cliente paga</dt>
+                  <dd className="tabular-nums">{formatPrice(total)}</dd>
                 </div>
+                {calc.fee > 0 && (
+                  <>
+                    <div className="flex justify-between text-muted">
+                      <dt>Taxa da maquininha ({describeFee(option!)})</dt>
+                      <dd className="tabular-nums">− {formatPrice(calc.fee)}</dd>
+                    </div>
+                    <div className="flex justify-between font-semibold text-emerald-700 dark:text-emerald-300">
+                      <dt>Você recebe (líquido)</dt>
+                      <dd className="tabular-nums">{formatPrice(calc.net)}</dd>
+                    </div>
+                  </>
+                )}
               </dl>
             </div>
           </Card>
@@ -158,7 +213,7 @@ export function NewCounterSale() {
           {action.error && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
           <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
             <Check className="size-4" aria-hidden />
-            {action.pending ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(Math.max(total, 0))}` : ""}`}
+            {action.pending ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(total)}` : ""}`}
           </button>
         </div>
       </form>

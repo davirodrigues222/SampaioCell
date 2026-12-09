@@ -247,6 +247,7 @@ export function OrderDetail({ id }: { id: string }) {
               <Row label="Subtotal" value={formatPrice(subtotal)} />
               {!counter && <Row label="Frete" value={order.shipping ? formatPrice(order.shipping) : "—"} />}
               {order.discount > 0 && <Row label="Desconto" value={`− ${formatPrice(order.discount)}`} />}
+              {order.surcharge > 0 && <Row label="Acréscimo (taxa repassada)" value={`+ ${formatPrice(order.surcharge)}`} />}
               <div className="flex justify-between pt-1 text-base font-bold">
                 <dt>Total</dt>
                 <dd className="tabular-nums">{formatPrice(orderTotal(order))}</dd>
@@ -278,7 +279,19 @@ export function OrderDetail({ id }: { id: string }) {
 
           <Card title="Pagamento">
             <div className="space-y-3 px-4 py-3 text-sm md:px-5">
-              <p>{paymentMethod[order.payment]}</p>
+              <p>{order.paymentLabel ?? paymentMethod[order.payment]}</p>
+              {order.fee > 0 && (
+                <dl className="space-y-1 rounded-xl bg-text/5 px-3 py-2">
+                  <div className="flex justify-between text-muted">
+                    <dt>Taxa da maquininha</dt>
+                    <dd className="tabular-nums">− {formatPrice(order.fee)}</dd>
+                  </div>
+                  <div className="flex justify-between font-semibold">
+                    <dt>Você recebeu (líquido)</dt>
+                    <dd className="tabular-nums">{formatPrice(orderTotal(order) - order.fee)}</dd>
+                  </div>
+                </dl>
+              )}
               <label className="flex min-h-11 items-center gap-3">
                 <input
                   type="checkbox"

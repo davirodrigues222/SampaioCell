@@ -37,7 +37,28 @@ export type StockMove = {
 
 export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado" | "devolvido";
 export type OrderChannel = "whatsapp" | "online" | "balcao";
-export type PaymentMethod = "a-combinar" | "pix" | "dinheiro" | "cartao" | "mercado-pago";
+export type PaymentMethod = "a-combinar" | "pix" | "dinheiro" | "cartao" | "mercado-pago" | "outro";
+
+/** Tipo de uma forma de pagamento cadastrada (define o ícone e o "payment" da venda). */
+export type PaymentKind = "dinheiro" | "pix" | "cartao" | "outro";
+
+/** Uma opção dentro da forma de pagamento (ex.: Débito, Crédito 3x) com a taxa cobrada. */
+export type FeeOption = {
+  id: string;
+  label: string;
+  /** Taxa em % sobre o valor da venda. */
+  percent: number;
+  /** Valor fixo cobrado por venda (R$). */
+  fixed: number;
+};
+
+/** Forma de pagamento cadastrada em Configurações (Dinheiro, Pix, Maquininha X...). */
+export type PaymentSetting = {
+  id: string;
+  name: string;
+  kind: PaymentKind;
+  options: FeeOption[];
+};
 
 export type OrderItem = {
   /** Id da linha do pedido (só em pedidos). */
@@ -59,7 +80,13 @@ export type Order = {
   shipping: number;
   /** Desconto dado na venda (balcão). */
   discount: number;
+  /** Acréscimo cobrado do cliente para cobrir a taxa (taxa repassada). */
+  surcharge: number;
+  /** Taxa da maquininha descontada pela operadora. */
+  fee: number;
   payment: PaymentMethod;
+  /** Forma cadastrada usada na venda, ex.: "Maquininha Stone · Crédito 3x". */
+  paymentLabel?: string;
   paid: boolean;
   /** Estoque já foi baixado (acontece ao confirmar). */
   stockTaken: boolean;
@@ -120,7 +147,7 @@ export type FinanceEntry = {
   amount: number;
   date: string; // ISO
   /** Lançamento automático gerado por um pedido ou OS. */
-  ref?: { kind: "pedido" | "os" | "devolucao"; id: string; number: number };
+  ref?: { kind: "pedido" | "os" | "devolucao" | "taxa"; id: string; number: number };
   /** Venda no balcão: produtos vendidos (saíram do estoque). */
   items?: OrderItem[];
 };
@@ -131,4 +158,5 @@ export type AdminData = {
   orders: Order[];
   serviceOrders: ServiceOrder[];
   finance: FinanceEntry[];
+  paymentMethods: PaymentSetting[];
 };

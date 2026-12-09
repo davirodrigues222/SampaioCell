@@ -14,7 +14,7 @@ import type {
   FinanceEntry,
   Order,
   OrderStatus,
-  PaymentMethod,
+  PaymentSetting,
   ServiceOrder,
   ServiceStatus,
   StockMove,
@@ -59,6 +59,9 @@ function toOrder(r: any): Order {
     items: (r.order_items ?? []).map((i: any) => ({ id: i.id, productId: i.product_id ?? "", name: i.name, price: Number(i.price), quantity: i.quantity })),
     shipping: Number(r.shipping),
     discount: Number(r.discount ?? 0),
+    surcharge: Number(r.surcharge ?? 0),
+    fee: Number(r.fee ?? 0),
+    paymentLabel: r.payment_label ?? undefined,
     payment: r.payment,
     paid: r.paid,
     stockTaken: r.stock_taken,
@@ -77,6 +80,20 @@ function toOrder(r: any): Order {
           by: r.return_info.by,
         }
       : undefined,
+  };
+}
+
+function toPaymentSetting(r: any): PaymentSetting {
+  return {
+    id: r.id,
+    name: r.name,
+    kind: r.kind,
+    options: (Array.isArray(r.options) ? r.options : []).map((o: any) => ({
+      id: String(o.id),
+      label: String(o.label ?? ""),
+      percent: Number(o.percent ?? 0),
+      fixed: Number(o.fixed ?? 0),
+    })),
   };
 }
 
@@ -138,12 +155,13 @@ function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
 
 async function fetchAll(): Promise<AdminData> {
   const sb = supabaseBrowser();
-  const [products, moves, orders, services, finance] = await Promise.all([
+  const [products, moves, orders, services, finance, payments] = await Promise.all([
     sb.from("products").select("*").order("name"),
     sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("orders").select("*, order_items(*), order_events(*)").order("created_at", { ascending: false }).limit(500),
     sb.from("service_orders").select("*, service_events(*)").order("created_at", { ascending: false }).limit(1000),
     sb.from("finance_entries").select("*").order("date", { ascending: false }).limit(5000),
+    sb.from("payment_methods").select("*").order("created_at"),
   ]);
   return {
     products: check(products).map(toProduct),
@@ -151,6 +169,7 @@ async function fetchAll(): Promise<AdminData> {
     orders: check(orders).map(toOrder),
     serviceOrders: check(services).map(toService),
     finance: check(finance).map(toFinance),
+    paymentMethods: check(payments).map(toPaymentSetting),
   };
 }
 
@@ -202,8 +221,8 @@ export function useAdminError() {
 
 /* ---------- Utilidades ---------- */
 
-export function orderTotal(o: Pick<Order, "items" | "shipping" | "discount">) {
-  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping - o.discount;
+export function orderTotal(o: Pick<Order, "items" | "shipping" | "discount" | "surcharge">) {
+  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping - o.discount + o.surcharge;
   return Math.round(total * 100) / 100; // evita 139,70000000000002
 }
 
@@ -378,6 +397,19 @@ export const adminActions = {
   },
 
   /* Financeiro */
+  /** Cria ou atualiza uma forma de pagamento (com as taxas de cada opção). */
+  async savePaymentMethod(method: Omit<PaymentSetting, "id"> & { id?: string }) {
+    const row = { name: method.name.trim(), kind: method.kind, options: method.options };
+    const sb = supabaseBrowser();
+    check(method.id ? await sb.from("payment_methods").update(row).eq("id", method.id) : await sb.from("payment_methods").insert(row));
+    await reloadAdminData();
+  },
+
+  async deletePaymentMethod(id: string) {
+    check(await supabaseBrowser().from("payment_methods").delete().eq("id", id));
+    await reloadAdminData();
+  },
+
   async addFinanceEntry(entry: Omit<FinanceEntry, "id" | "ref">) {
     check(
       await supabaseBrowser()
@@ -390,8 +422,11 @@ export const adminActions = {
   /** Venda no balcão: baixa o estoque, entra no caixa e já nasce entregue. Devolve o id da venda. */
   async createCounterSale(sale: {
     items: { productId: string; quantity: number }[];
-    payment: PaymentMethod;
+    methodId: string;
+    optionId: string;
     discount: number;
+    /** Repassar a taxa ao cliente (ele paga a mais, a loja recebe o valor cheio). */
+    passFee: boolean;
     customerName?: string;
     customerPhone?: string;
     notes?: string;
@@ -400,8 +435,10 @@ export const adminActions = {
       await supabaseBrowser()
         .rpc("create_counter_sale", {
           p_items: sale.items,
-          p_payment: sale.payment,
+          p_method: sale.methodId,
+          p_option: sale.optionId,
           p_discount: sale.discount,
+          p_pass_fee: sale.passFee,
           p_customer_name: sale.customerName ?? null,
           p_customer_phone: sale.customerPhone ?? null,
           p_notes: sale.notes ?? null,
