@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * "Banco de dados" de DEMONSTRAÇÃO do painel, guardado no navegador (localStorage).
- * Cada navegador tem a sua cópia: o que você muda aqui não aparece no site nem em outro aparelho.
- * Na Fase 4 este arquivo é trocado por consultas ao Supabase, mantendo as mesmas ações.
+ * Dados do painel, vindos do Supabase.
+ * As telas leem com `useAdminData()` e alteram com `adminActions`. Toda ação grava no banco
+ * e depois recarrega os dados, assim o que um faz aparece para o outro (e ao voltar para a aba).
  */
 import { useSyncExternalStore } from "react";
-import { createSeed } from "./mock-data";
+import { refreshCatalog } from "@/app/admin/actions";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import type {
   AdminData,
   AdminProduct,
@@ -19,62 +20,177 @@ import type {
   StockReason,
 } from "./types";
 
-const STORAGE_KEY = "sampaiocell:admin-demo:v1";
+/* ---------- Conversão: linha do banco → formato das telas ---------- */
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- linhas cruas do banco */
+const num = (v: any) => (v === null || v === undefined ? undefined : Number(v));
+
+function toProduct(r: any): AdminProduct {
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    category: r.category,
+    price: Number(r.price),
+    compareAtPrice: num(r.compare_at_price),
+    cost: num(r.cost),
+    description: r.description,
+    stock: r.stock,
+    minStock: r.min_stock,
+    featured: r.featured,
+    active: r.active,
+    image: r.image_url ?? undefined,
+  };
+}
+
+function toMove(r: any): StockMove {
+  return { id: r.id, productId: r.product_id, delta: r.delta, reason: r.reason, note: r.note ?? undefined, at: r.created_at, by: r.created_by };
+}
+
+function toOrder(r: any): Order {
+  return {
+    id: r.id,
+    number: r.number,
+    createdAt: r.created_at,
+    channel: r.channel,
+    status: r.status,
+    customer: { name: r.customer_name, phone: r.customer_phone, city: r.customer_city },
+    items: (r.order_items ?? []).map((i: any) => ({ productId: i.product_id ?? "", name: i.name, price: Number(i.price), quantity: i.quantity })),
+    shipping: Number(r.shipping),
+    payment: r.payment,
+    paid: r.paid,
+    stockTaken: r.stock_taken,
+    trackingCode: r.tracking_code ?? undefined,
+    notes: r.notes ?? undefined,
+    history: (r.order_events ?? [])
+      .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at))
+      .map((e: any) => ({ status: e.status, at: e.created_at, by: e.created_by })),
+  };
+}
+
+function toService(r: any): ServiceOrder {
+  return {
+    id: r.id,
+    number: r.number,
+    createdAt: r.created_at,
+    customer: { name: r.customer_name, phone: r.customer_phone },
+    device: { type: r.device_type, brand: r.device_brand, model: r.device_model },
+    problem: r.problem,
+    accessories: r.accessories ?? undefined,
+    price: num(r.price),
+    partsCost: num(r.parts_cost),
+    status: r.status,
+    publicNote: r.public_note ?? undefined,
+    internalNote: r.internal_note ?? undefined,
+    deliveredAt: r.delivered_at ?? undefined,
+    history: (r.service_events ?? [])
+      .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at))
+      .map((e: any) => ({ status: e.status, at: e.created_at, by: e.created_by, note: e.note ?? undefined })),
+  };
+}
+
+function toFinance(r: any): FinanceEntry {
+  return {
+    id: r.id,
+    type: r.type,
+    category: r.category,
+    description: r.description,
+    amount: Number(r.amount),
+    date: r.date,
+    ref: r.ref_kind ? { kind: r.ref_kind, id: r.ref_id, number: r.ref_number } : undefined,
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/* ---------- Estado compartilhado ---------- */
 
 let data: AdminData | null = null;
+let error: string | null = null;
+let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
 
-function load(): AdminData {
-  if (data) return data;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as AdminData) : null;
-    data = parsed?.version === 1 ? parsed : createSeed();
-  } catch {
-    data = createSeed();
-  }
-  return data;
+/** Mensagem legível de um erro do Supabase (as funções do banco já respondem em português). */
+export function errorMessage(e: unknown) {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return "Algo deu errado. Tente de novo.";
 }
 
-function commit(next: AdminData) {
-  data = next;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // armazenamento cheio/bloqueado: as mudanças valem só até recarregar
-  }
-  listeners.forEach((l) => l());
+function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
+  if (res.error) throw res.error;
+  return res.data as NonNullable<T>;
 }
 
-function update(fn: (d: AdminData) => AdminData) {
-  commit(fn(load()));
+async function fetchAll(): Promise<AdminData> {
+  const sb = supabaseBrowser();
+  const [products, moves, orders, services, finance] = await Promise.all([
+    sb.from("products").select("*").order("name"),
+    sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(1000),
+    sb.from("orders").select("*, order_items(*), order_events(*)").order("created_at", { ascending: false }).limit(500),
+    sb.from("service_orders").select("*, service_events(*)").order("created_at", { ascending: false }).limit(1000),
+    sb.from("finance_entries").select("*").order("date", { ascending: false }).limit(5000),
+  ]);
+  return {
+    products: check(products).map(toProduct),
+    stockMoves: check(moves).map(toMove),
+    orders: check(orders).map(toOrder),
+    serviceOrders: check(services).map(toService),
+    finance: check(finance).map(toFinance),
+  };
+}
+
+/** Recarrega tudo do banco (junta chamadas simultâneas numa só). */
+export function reloadAdminData() {
+  inflight ??= fetchAll()
+    .then((d) => {
+      data = d;
+      error = null;
+    })
+    .catch((e) => {
+      error = errorMessage(e);
+    })
+    .finally(() => {
+      inflight = null;
+      emit();
+    });
+  return inflight;
+}
+
+/** Limpa os dados ao sair da conta. */
+export function clearAdminData() {
+  data = null;
+  error = null;
+  emit();
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== STORAGE_KEY) return;
-    data = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
+  // a primeira carga é disparada pelo login (lib/admin/session.ts), quando já se sabe que é da equipe
+  // voltou para a aba (ou desbloqueou o celular) → busca o que mudou
+  const onFocus = () => document.visibilityState === "visible" && data && void reloadAdminData();
+  document.addEventListener("visibilitychange", onFocus);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
+    document.removeEventListener("visibilitychange", onFocus);
   };
 }
 
-/** Dados do painel; `null` no servidor e no primeiro render (antes de ler o navegador). */
+/** Dados do painel; `null` enquanto carrega. */
 export function useAdminData() {
-  return useSyncExternalStore(subscribe, load, () => null);
+  return useSyncExternalStore(subscribe, () => data, () => null);
 }
 
-/** Gera um id curto (crypto.randomUUID não existe ao abrir pelo IP da rede no celular). */
-export function newId(prefix: string) {
-  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+/** Erro ao carregar (sem internet, sessão expirada…). */
+export function useAdminError() {
+  return useSyncExternalStore(subscribe, () => error, () => null);
 }
 
-const now = () => new Date().toISOString();
+/* ---------- Utilidades ---------- */
+
+export function orderTotal(o: Pick<Order, "items" | "shipping">) {
+  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping;
+  return Math.round(total * 100) / 100; // evita 139,70000000000002
+}
 
 function slugify(text: string) {
   return text
@@ -92,161 +208,172 @@ function uniqueSlug(name: string, products: AdminProduct[], ignoreId?: string) {
   return slug;
 }
 
-function applyStock(d: AdminData, moves: Omit<StockMove, "id" | "at">[]): AdminData {
-  const at = now();
-  const products = d.products.map((p) => {
-    const delta = moves.filter((m) => m.productId === p.id).reduce((s, m) => s + m.delta, 0);
-    return delta ? { ...p, stock: Math.max(0, p.stock + delta) } : p;
-  });
-  const created = moves.map((m) => ({ ...m, id: newId("m"), at }));
-  return { ...d, products, stockMoves: [...created, ...d.stockMoves] };
+/** Depois de mexer em produto/estoque: recarrega o painel e avisa o site para atualizar a loja. */
+async function afterCatalogChange() {
+  await Promise.all([reloadAdminData(), refreshCatalog().catch(() => undefined)]);
 }
 
-function addFinance(d: AdminData, entry: Omit<FinanceEntry, "id">): AdminData {
-  // lançamentos automáticos não se repetem (ex.: marcar "entregue" duas vezes)
-  if (entry.ref && d.finance.some((f) => f.ref?.kind === entry.ref!.kind && f.ref.id === entry.ref!.id)) return d;
-  return { ...d, finance: [{ ...entry, id: newId("f") }, ...d.finance] };
+/** Diminui a foto no navegador antes de enviar (celular tira fotos de vários MB). */
+async function shrinkImage(file: File, max = 1200): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", 0.85));
+  if (!blob) throw new Error("Não foi possível preparar a foto.");
+  return blob;
 }
 
-export function orderTotal(o: Pick<Order, "items" | "shipping">) {
-  const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping;
-  return Math.round(total * 100) / 100; // evita 139,70000000000002
-}
+/* ---------- Ações ---------- */
+
+export type ProductInput = Omit<AdminProduct, "id" | "slug" | "image"> & { id?: string };
 
 export const adminActions = {
-  /* ---------- Produtos ---------- */
-  saveProduct(input: Omit<AdminProduct, "id" | "slug"> & { id?: string }, by: string) {
-    let savedId = input.id ?? "";
-    update((d) => {
-      if (input.id) {
-        const before = d.products.find((p) => p.id === input.id);
-        const products = d.products.map((p) =>
-          p.id === input.id ? { ...p, ...input, id: p.id, slug: uniqueSlug(input.name, d.products, p.id) } : p,
-        );
-        let next = { ...d, products };
-        // mudança de quantidade pelo formulário vira um registro de ajuste
-        if (before && before.stock !== input.stock) {
-          const move = { id: newId("m"), productId: before.id, delta: input.stock - before.stock, reason: "ajuste" as const, note: "Editado no cadastro", at: now(), by };
-          next = { ...next, stockMoves: [move, ...next.stockMoves] };
-        }
-        return next;
-      }
-      savedId = newId("p");
-      const product: AdminProduct = { ...input, id: savedId, slug: uniqueSlug(input.name, d.products) };
-      let next = { ...d, products: [product, ...d.products] };
-      if (product.stock > 0) {
-        const move = { id: newId("m"), productId: savedId, delta: product.stock, reason: "compra" as const, note: "Estoque inicial", at: now(), by };
-        next = { ...next, stockMoves: [move, ...next.stockMoves] };
-      }
-      return next;
-    });
-    return savedId;
+  /* Produtos */
+  async saveProduct(input: ProductInput, photo?: File | null, removePhoto = false) {
+    const sb = supabaseBrowser();
+    const current = data?.products ?? [];
+    const before = input.id ? current.find((p) => p.id === input.id) : undefined;
+    const row = {
+      name: input.name.trim(),
+      slug: uniqueSlug(input.name, current, input.id),
+      category: input.category,
+      price: input.price,
+      compare_at_price: input.compareAtPrice ?? null,
+      cost: input.cost ?? null,
+      description: input.description,
+      min_stock: input.minStock,
+      featured: !!input.featured,
+      active: input.active,
+    };
+
+    let id = input.id;
+    if (id) {
+      check(await sb.from("products").update(row).eq("id", id));
+    } else {
+      id = check(await sb.from("products").insert(row).select("id").single()).id as string;
+    }
+
+    // estoque só muda pela função do banco, que registra a movimentação
+    const delta = input.stock - (before?.stock ?? 0);
+    if (delta) {
+      check(
+        await sb.rpc("move_stock", {
+          p_product: id,
+          p_delta: delta,
+          p_reason: before ? "ajuste" : "compra",
+          p_note: before ? "Editado no cadastro" : "Estoque inicial",
+        }),
+      );
+    }
+
+    if (photo) {
+      const path = `${id}/${Date.now()}.webp`;
+      check(await sb.storage.from("produtos").upload(path, await shrinkImage(photo), { contentType: "image/webp" }));
+      const url = sb.storage.from("produtos").getPublicUrl(path).data.publicUrl;
+      check(await sb.from("products").update({ image_url: url }).eq("id", id));
+      if (before?.image) await removeStoredPhoto(before.image);
+    } else if (removePhoto && before?.image) {
+      check(await sb.from("products").update({ image_url: null }).eq("id", id));
+      await removeStoredPhoto(before.image);
+    }
+
+    await afterCatalogChange();
+    return id;
   },
 
-  setProductActive(id: string, active: boolean) {
-    update((d) => ({ ...d, products: d.products.map((p) => (p.id === id ? { ...p, active } : p)) }));
+  async deleteProduct(id: string) {
+    const before = data?.products.find((p) => p.id === id);
+    check(await supabaseBrowser().from("products").delete().eq("id", id));
+    if (before?.image) await removeStoredPhoto(before.image);
+    await afterCatalogChange();
   },
 
-  deleteProduct(id: string) {
-    update((d) => ({
-      ...d,
-      products: d.products.filter((p) => p.id !== id),
-      stockMoves: d.stockMoves.filter((m) => m.productId !== id),
-    }));
-  },
-
-  /* ---------- Estoque ---------- */
-  moveStock(productId: string, delta: number, reason: StockReason, by: string, note?: string) {
+  /* Estoque */
+  async moveStock(productId: string, delta: number, reason: StockReason, note?: string) {
     if (!delta) return;
-    update((d) => applyStock(d, [{ productId, delta, reason, note, by }]));
+    check(await supabaseBrowser().rpc("move_stock", { p_product: productId, p_delta: delta, p_reason: reason, p_note: note ?? null }));
+    await afterCatalogChange();
   },
 
-  /* ---------- Pedidos ---------- */
-  setOrderStatus(id: string, status: OrderStatus, by: string) {
-    update((d) => {
-      const order = d.orders.find((o) => o.id === id);
-      if (!order || order.status === status) return d;
-      let next = d;
-      let stockTaken = order.stockTaken;
-
-      // confirmou (ou avançou) → baixa o estoque uma única vez
-      if (status !== "novo" && status !== "cancelado" && !stockTaken) {
-        next = applyStock(next, order.items.map((i) => ({ productId: i.productId, delta: -i.quantity, reason: "pedido" as const, note: `Pedido #${order.number}`, by })));
-        stockTaken = true;
-      }
-      // cancelou depois de baixar → devolve ao estoque
-      if (status === "cancelado" && stockTaken) {
-        next = applyStock(next, order.items.map((i) => ({ productId: i.productId, delta: i.quantity, reason: "devolucao" as const, note: `Pedido #${order.number} cancelado`, by })));
-        stockTaken = false;
-      }
-      const paid = status === "entregue" ? true : order.paid;
-      if (status === "entregue") {
-        next = addFinance(next, {
-          type: "entrada", category: "Pedido do site", description: `Pedido #${order.number}`,
-          amount: orderTotal(order), date: now(), ref: { kind: "pedido", id: order.id, number: order.number },
-        });
-      }
-      const orders = next.orders.map((o) =>
-        o.id === id ? { ...o, status, stockTaken, paid, history: [...o.history, { status, at: now(), by }] } : o,
-      );
-      return { ...next, orders };
-    });
+  /* Pedidos */
+  async setOrderStatus(id: string, status: OrderStatus) {
+    check(await supabaseBrowser().rpc("set_order_status", { p_order: id, p_status: status }));
+    await afterCatalogChange(); // pode ter mexido no estoque
   },
 
-  updateOrder(id: string, patch: Partial<Pick<Order, "paid" | "trackingCode" | "notes">>) {
-    update((d) => ({ ...d, orders: d.orders.map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
+  async updateOrder(id: string, patch: Partial<Pick<Order, "paid" | "trackingCode" | "notes">>) {
+    const row: Record<string, unknown> = {};
+    if ("paid" in patch) row.paid = patch.paid;
+    if ("trackingCode" in patch) row.tracking_code = patch.trackingCode ?? null;
+    if ("notes" in patch) row.notes = patch.notes ?? null;
+    check(await supabaseBrowser().from("orders").update(row).eq("id", id));
+    await reloadAdminData();
   },
 
-  /* ---------- Ordens de serviço ---------- */
-  createServiceOrder(
-    input: Pick<ServiceOrder, "customer" | "device" | "problem" | "accessories" | "price" | "internalNote">,
-    by: string,
-  ) {
-    const d = load();
-    const number = Math.max(2000, ...d.serviceOrders.map((s) => s.number)) + 1;
-    const id = newId("s");
-    const at = now();
-    const so: ServiceOrder = { ...input, id, number, createdAt: at, status: "recebido", history: [{ status: "recebido", at, by }] };
-    commit({ ...d, serviceOrders: [so, ...d.serviceOrders] });
-    return so;
+  /* Ordens de serviço */
+  async createServiceOrder(input: Pick<ServiceOrder, "customer" | "device" | "problem" | "accessories" | "price" | "internalNote">) {
+    const created = check(
+      await supabaseBrowser()
+        .rpc("create_service_order", {
+          p_customer_name: input.customer.name,
+          p_customer_phone: input.customer.phone,
+          p_device_type: input.device.type,
+          p_device_brand: input.device.brand,
+          p_device_model: input.device.model,
+          p_problem: input.problem,
+          p_accessories: input.accessories ?? null,
+          p_price: input.price ?? null,
+          p_internal_note: input.internalNote ?? null,
+        }),
+    ) as { id: string; number: number };
+    await reloadAdminData();
+    return created;
   },
 
-  updateServiceOrder(id: string, patch: Partial<Omit<ServiceOrder, "id" | "number" | "history" | "status">>) {
-    update((d) => ({ ...d, serviceOrders: d.serviceOrders.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+  async updateServiceOrder(id: string, patch: Pick<ServiceOrder, "price" | "partsCost" | "publicNote" | "internalNote">) {
+    check(
+      await supabaseBrowser()
+        .from("service_orders")
+        .update({
+          price: patch.price ?? null,
+          parts_cost: patch.partsCost ?? null,
+          public_note: patch.publicNote ?? null,
+          internal_note: patch.internalNote ?? null,
+        })
+        .eq("id", id),
+    );
+    await reloadAdminData();
   },
 
-  setServiceStatus(id: string, status: ServiceStatus, by: string, note?: string) {
-    update((d) => {
-      const so = d.serviceOrders.find((s) => s.id === id);
-      if (!so || so.status === status) return d;
-      const at = now();
-      let next = d;
-      if (status === "entregue" && so.price) {
-        next = addFinance(next, {
-          type: "entrada", category: "Assistência técnica", description: `OS #${so.number}`,
-          amount: so.price, date: at, ref: { kind: "os", id: so.id, number: so.number },
-        });
-      }
-      const serviceOrders = next.serviceOrders.map((s) =>
-        s.id === id
-          ? { ...s, status, deliveredAt: status === "entregue" ? at : s.deliveredAt, history: [...s.history, { status, at, by, note }] }
-          : s,
-      );
-      return { ...next, serviceOrders };
-    });
+  async setServiceStatus(id: string, status: ServiceStatus, note?: string) {
+    check(await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null }));
+    await reloadAdminData();
   },
 
-  /* ---------- Financeiro ---------- */
-  addFinanceEntry(entry: Omit<FinanceEntry, "id" | "ref">) {
-    update((d) => addFinance(d, entry));
+  /* Financeiro */
+  async addFinanceEntry(entry: Omit<FinanceEntry, "id" | "ref">) {
+    check(
+      await supabaseBrowser()
+        .from("finance_entries")
+        .insert({ type: entry.type, category: entry.category, description: entry.description, amount: entry.amount, date: entry.date }),
+    );
+    await reloadAdminData();
   },
 
-  deleteFinanceEntry(id: string) {
-    update((d) => ({ ...d, finance: d.finance.filter((f) => f.id !== id) }));
-  },
-
-  /* ---------- Demonstração ---------- */
-  resetDemo() {
-    commit(createSeed());
+  async deleteFinanceEntry(id: string) {
+    check(await supabaseBrowser().from("finance_entries").delete().eq("id", id));
+    await reloadAdminData();
   },
 };
+
+/** Apaga do Storage a foto antiga (falha aqui não impede o resto). */
+async function removeStoredPhoto(url: string) {
+  const marker = "/storage/v1/object/public/produtos/";
+  const i = url.indexOf(marker);
+  if (i < 0) return;
+  await supabaseBrowser().storage.from("produtos").remove([url.slice(i + marker.length)]);
+}

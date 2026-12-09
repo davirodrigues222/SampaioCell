@@ -4,7 +4,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { ProductBrowser } from "@/components/product-browser";
-import { categories, getCategory, getProductsByCategory } from "@/lib/catalog";
+import { categories, getCategory } from "@/lib/catalog";
+import { getProductsByCategory } from "@/lib/catalog-server";
 
 export function generateStaticParams() {
   return categories.map((c) => ({ categoria: c.slug }));
@@ -31,7 +32,7 @@ async function CategoryContent({ params }: { params: PageProps<"/loja/[categoria
       />
       <div className="container-page pt-5 pb-10 md:py-10">
         <ProductBrowser
-          products={getProductsByCategory(category.slug)}
+          products={await getProductsByCategory(category.slug)}
           categories={categories}
           activeCategory={category.slug}
         />

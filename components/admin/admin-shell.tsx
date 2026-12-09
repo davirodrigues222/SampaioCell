@@ -6,20 +6,20 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Boxes,
-  ClipboardList,
   ExternalLink,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
-  RotateCcw,
+  RefreshCw,
+  WifiOff,
   ShoppingBag,
   Wallet,
   Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useAdminData, adminActions } from "@/lib/admin/store";
+import { reloadAdminData, useAdminData, useAdminError } from "@/lib/admin/store";
 import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdminLoading } from "./ui";
@@ -40,7 +40,7 @@ function isActive(pathname: string, href: string) {
 }
 
 /**
- * Moldura do painel: confere o login (de demonstração) e monta a navegação.
+ * Moldura do painel: confere o login (Supabase, só a equipe) e monta a navegação.
  * Desktop: menu lateral fixo. Celular: barra no topo + barra inferior + menu completo.
  */
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -48,6 +48,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useAdminUser();
   const data = useAdminData();
+  const loadError = useAdminError();
   const isLogin = pathname === "/admin/entrar";
 
   useEffect(() => {
@@ -55,6 +56,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }, [user, isLogin, pathname, router]);
 
   if (isLogin) return <>{children}</>;
+
+  if (user && !data && loadError) return <LoadError message={loadError} />;
 
   if (!user || !data) {
     return (
@@ -81,7 +84,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <DemoBanner />
         {/* Barra do topo (celular e tablet) */}
         <header className="sticky top-0 z-30 border-b border-line bg-ink/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
           <div className="flex h-14 items-center justify-between gap-2 px-[max(0.75rem,env(safe-area-inset-left))]">
@@ -157,17 +159,8 @@ function AccountBlock({ name, role }: { name: string; role: string }) {
       <ThemeToggle variant="row" className="min-h-11! px-3! text-sm" />
       <button
         type="button"
-        onClick={() => {
-          if (confirm("Voltar todos os dados de exemplo ao início? O que você alterou será perdido.")) adminActions.resetDemo();
-        }}
-        className="pressable flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold hover:bg-text/5"
-      >
-        <RotateCcw className="size-4" aria-hidden /> Restaurar dados de exemplo
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          signOut();
+        onClick={async () => {
+          await signOut();
           router.replace("/admin/entrar");
         }}
         className="pressable flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300"
@@ -178,12 +171,20 @@ function AccountBlock({ name, role }: { name: string; role: string }) {
   );
 }
 
-function DemoBanner() {
+function LoadError({ message }: { message: string }) {
   return (
-    <p className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-900 dark:text-amber-200">
-      <ClipboardList className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
-      <strong>Modo demonstração:</strong> dados de exemplo, salvos só neste navegador.
-    </p>
+    <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-6 text-center">
+      <WifiOff className="size-10 text-muted" aria-hidden />
+      <h1 className="mt-4 text-xl font-bold">Não foi possível carregar o painel</h1>
+      <p className="mt-2 text-sm text-muted">Confira a internet e tente de novo. Detalhe: {message}</p>
+      <button
+        type="button"
+        onClick={() => void reloadAdminData()}
+        className="pressable mt-6 inline-flex min-h-11 items-center gap-2 rounded-full bg-brand-orange px-5 font-semibold text-black"
+      >
+        <RefreshCw className="size-4" aria-hidden /> Tentar de novo
+      </button>
+    </div>
   );
 }
 

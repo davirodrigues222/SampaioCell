@@ -10,6 +10,7 @@ import { financeCategories } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import type { FinanceEntry, FinanceType } from "@/lib/admin/types";
 import { AdminLoading, Card, EmptyState, Field, FilterPills, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
+import { runOrAlert, useAction } from "./use-action";
 
 function shiftMonth(key: string, by: number) {
   const [y, m] = key.split("-").map(Number);
@@ -107,7 +108,8 @@ function EntryRow({ entry: f }: { entry: FinanceEntry }) {
         </p>
         <p className="truncate text-sm text-muted">
           <span className="sm:hidden">{formatShortDate(f.date)} · </span>
-          {f.category}{f.ref ? " · automático" : ""}
+          {f.category}
+          {f.ref ? " · automático" : ""}
         </p>
       </div>
       <span className={`font-semibold tabular-nums ${f.type === "entrada" ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>
@@ -116,7 +118,10 @@ function EntryRow({ entry: f }: { entry: FinanceEntry }) {
       {!f.ref && (
         <button
           type="button"
-          onClick={() => confirm(`Apagar o lançamento "${f.description}"?`) && adminActions.deleteFinanceEntry(f.id)}
+          onClick={() =>
+            confirm(`Apagar o lançamento "${f.description}"?`) &&
+            runOrAlert(() => adminActions.deleteFinanceEntry(f.id))
+          }
           className="pressable -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-500/10 hover:text-red-700"
           aria-label={`Apagar ${f.description}`}
         >
@@ -224,9 +229,12 @@ function DailyChart({ month, entries }: { month: string; entries: FinanceEntry[]
 
 /* ---------- Novo lançamento ---------- */
 
+const parseAmount = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
+
 function EntryForm({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<FinanceType>("entrada");
-  const [error, setError] = useState("");
+  const [category, setCategory] = useState<string>(financeCategories.entrada[0]);
+  const action = useAction();
   const todayKey = dayKey(new Date());
 
   return (
@@ -234,25 +242,26 @@ function EntryForm({ onClose }: { onClose: () => void }) {
       <div className="absolute inset-0 animate-fade-in bg-black/50" onClick={onClose} aria-hidden />
       <form
         className="relative max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-2xl"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          const amount = Number(String(f.get("valor") ?? "").replace(/\./g, "").replace(",", "."));
+          const value = parseAmount(String(f.get("valor") ?? ""));
           const description = String(f.get("descricao") ?? "").trim();
           const date = String(f.get("data") ?? todayKey);
-          if (!description || !Number.isFinite(amount) || amount <= 0) {
-            setError("Informe a descrição e um valor maior que zero.");
+          // meio-dia no horário de Fortaleza, para não "pular" de dia no fuso
+          const iso = new Date(`${date}T12:00:00-03:00`).toISOString();
+          if (!Number.isFinite(value) || value <= 0) {
+            action.setError("Informe um valor maior que zero.");
             return;
           }
-          adminActions.addFinanceEntry({
-            type,
-            category: String(f.get("categoria")),
-            description,
-            amount: Math.round(amount * 100) / 100,
-            // meio-dia no horário de Fortaleza, para não "pular" de dia no fuso
-            date: new Date(`${date}T12:00:00-03:00`).toISOString(),
-          });
-          onClose();
+          if (!description) {
+            action.setError("Informe a descrição.");
+            return;
+          }
+          const ok = await action.run(() =>
+            adminActions.addFinanceEntry({ type, category, description, amount: Math.round(value * 100) / 100, date: iso }),
+          );
+          if (ok) onClose();
         }}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -269,7 +278,10 @@ function EntryForm({ onClose }: { onClose: () => void }) {
                 key={t}
                 type="button"
                 aria-pressed={type === t}
-                onClick={() => setType(t)}
+                onClick={() => {
+                  setType(t);
+                  setCategory(financeCategories[t][0]);
+                }}
                 className={`pressable min-h-11 rounded-xl border font-semibold ${type === t ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
               >
                 {t === "entrada" ? "Entrada" : "Saída"}
@@ -277,12 +289,12 @@ function EntryForm({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <Field label="Categoria">
-            <select key={type} name="categoria" className={inputClass}>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
               {financeCategories[type].map((c) => <option key={c}>{c}</option>)}
             </select>
           </Field>
           <Field label="Descrição">
-            <input name="descricao" required placeholder={type === "entrada" ? "Ex.: vendas do dia" : "Ex.: conta de luz"} autoComplete="off" className={inputClass} />
+            <input name="descricao" placeholder={type === "entrada" ? "Ex.: vendas do dia" : "Ex.: conta de luz"} autoComplete="off" className={inputClass} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Valor (R$)">
@@ -292,8 +304,10 @@ function EntryForm({ onClose }: { onClose: () => void }) {
               <input name="data" type="date" required defaultValue={todayKey} max={todayKey} className={inputClass} />
             </Field>
           </div>
-          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{error}</p>
-          <button type="submit" className={`${btn.primary} w-full`}>Salvar lançamento</button>
+          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>
+          <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
+            {action.pending ? "Salvando…" : "Salvar lançamento"}
+          </button>
         </div>
       </form>
     </div>

@@ -9,28 +9,31 @@ import { StickyBuyBar } from "@/components/cart/sticky-buy-bar";
 import { WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/product-card";
 import { ProductVisual } from "@/components/product-visual";
-import { getCategory, getProduct, getRelatedProducts, products } from "@/lib/catalog";
+import { getCategory } from "@/lib/catalog";
+import { getProduct, getProducts, getRelatedProducts, PLACEHOLDER_SLUG } from "@/lib/catalog-server";
 import { formatPrice } from "@/lib/format";
 import { whatsappUrl } from "@/lib/whatsapp";
 
-export function generateStaticParams() {
-  return products.map((p) => ({ slug: p.slug }));
+export async function generateStaticParams() {
+  const products = await getProducts();
+  // com a loja vazia, o build precisa de ao menos um endereço: a página dele dá 404
+  return products.length ? products.map((p) => ({ slug: p.slug })) : [{ slug: PLACEHOLDER_SLUG }];
 }
 
 export async function generateMetadata(props: PageProps<"/produto/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
-  const product = getProduct(slug);
+  const product = await getProduct(slug);
   if (!product) return {};
   return { title: product.name, description: product.description };
 }
 
 async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">["params"] }) {
   const { slug } = await params;
-  const product = getProduct(slug);
+  const product = await getProduct(slug);
   if (!product) notFound();
 
   const category = getCategory(product.category);
-  const related = getRelatedProducts(product);
+  const related = await getRelatedProducts(product);
   const lowStock = product.stock > 0 && product.stock <= 3;
 
   return (

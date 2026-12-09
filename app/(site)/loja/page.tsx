@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/page-header";
 import { ProductBrowser } from "@/components/product-browser";
-import { categories, products } from "@/lib/catalog";
+import { categories } from "@/lib/catalog";
+import { getProducts } from "@/lib/catalog-server";
 
 export const metadata: Metadata = {
   title: "Loja",
   description: "Capinhas, películas, carregadores, fones, caixas de som, smartwatches, games e variedades.",
 };
 
-export default function StorePage() {
+export default async function StorePage() {
+  const products = await getProducts();
   return (
     <>
       <PageHeader

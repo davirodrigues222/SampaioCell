@@ -7,7 +7,8 @@ import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
 import { StoreGallery, storePhotos } from "@/components/store-gallery";
 import { StoreLocation } from "@/components/store-location";
-import { categories, getFeaturedProducts } from "@/lib/catalog";
+import { categories } from "@/lib/catalog";
+import { getFeaturedProducts } from "@/lib/catalog-server";
 import { repairBrands, services } from "@/lib/services";
 import { store } from "@/lib/store-info";
 import { whatsappUrl } from "@/lib/whatsapp";
@@ -21,8 +22,8 @@ const highlights = [
 
 const interiorPhotos = [storePhotos.entrada, storePhotos.capinhas, storePhotos.audio];
 
-export default function HomePage() {
-  const featured = getFeaturedProducts().slice(0, 8);
+export default async function HomePage() {
+  const featured = await getFeaturedProducts(8);
 
   return (
     <>
@@ -131,7 +132,8 @@ export default function HomePage() {
         </ul>
       </section>
 
-      {/* PRODUTOS EM DESTAQUE — carrossel no celular */}
+      {/* PRODUTOS EM DESTAQUE — carrossel no celular (some enquanto a loja não tem produtos) */}
+      {featured.length > 0 && (
       <section className="container-page pt-12 md:pt-20">
         <SectionHeading
           eyebrow="Mais procurados"
@@ -146,6 +148,7 @@ export default function HomePage() {
           ))}
         </ul>
       </section>
+      )}
 
       {/* ASSISTÊNCIA */}
       <section className="container-page pt-14 md:pt-24">

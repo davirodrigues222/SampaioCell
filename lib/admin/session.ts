@@ -1,72 +1,78 @@
 "use client";
 
 /**
- * Login de DEMONSTRAÇÃO. Não protege nada de verdade: qualquer pessoa com acesso ao
- * código vê as senhas abaixo. Na Fase 4 é substituído pelo login do Supabase (Auth),
- * com as duas contas reais e senhas guardadas com segurança no servidor.
+ * Login do painel (Supabase Auth).
+ * Só entra quem tem conta no Supabase E está na tabela `staff` (a equipe da loja).
  */
 import { useSyncExternalStore } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { clearAdminData, errorMessage, reloadAdminData } from "./store";
 import type { AdminUser } from "./types";
 
-const SESSION_KEY = "sampaiocell:admin-sessao";
-
-export const DEMO_PASSWORD = "demo123";
-
-export const demoUsers: AdminUser[] = [
-  { id: "u-dono", name: "Dono", email: "dono@sampaiocell.demo", role: "dono" },
-  { id: "u-tecnico", name: "Técnico", email: "tecnico@sampaiocell.demo", role: "tecnico" },
-];
-
-let cached: { raw: string | null; user: AdminUser | null } = { raw: null, user: null };
+/** `undefined` = ainda verificando; `null` = ninguém logado. */
+let user: AdminUser | null | undefined = undefined;
+let started = false;
 const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
 
-function read(): AdminUser | null {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(SESSION_KEY);
-  } catch {
-    raw = null;
-  }
-  if (raw !== cached.raw) {
-    cached = { raw, user: demoUsers.find((u) => u.id === raw) ?? null };
-  }
-  return cached.user;
+async function loadStaff(userId: string, email: string): Promise<AdminUser | null> {
+  const { data } = await supabaseBrowser().from("staff").select("name, role").eq("id", userId).maybeSingle();
+  return data ? { id: userId, email, name: data.name, role: data.role } : null;
+}
+
+function start() {
+  if (started) return;
+  started = true;
+  const sb = supabaseBrowser();
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT" || !session) {
+      user = null;
+      clearAdminData();
+      emit();
+      return;
+    }
+    if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+      // fora do callback (o Supabase pede para não chamar a API dentro dele)
+      setTimeout(async () => {
+        user = await loadStaff(session.user.id, session.user.email ?? "");
+        emit();
+        if (user) void reloadAdminData();
+      }, 0);
+    }
+  });
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === SESSION_KEY) listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
+  start();
+  return () => listeners.delete(listener);
 }
 
-function write(value: string | null) {
-  try {
-    if (value) window.localStorage.setItem(SESSION_KEY, value);
-    else window.localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // armazenamento bloqueado
-  }
-  listeners.forEach((l) => l());
-}
-
-/** `undefined` = ainda lendo o navegador; `null` = ninguém logado. */
 export function useAdminUser(): AdminUser | null | undefined {
-  return useSyncExternalStore(subscribe, read, () => undefined);
+  return useSyncExternalStore(subscribe, () => user, () => undefined);
 }
 
-export function signIn(email: string, password: string): AdminUser | null {
-  const user = demoUsers.find((u) => u.email === email.trim().toLowerCase());
-  if (!user || password !== DEMO_PASSWORD) return null;
-  write(user.id);
-  return user;
+/** Entra; devolve a mensagem de erro, ou `null` se deu certo. */
+export async function signIn(email: string, password: string): Promise<string | null> {
+  const sb = supabaseBrowser();
+  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+  if (error) {
+    return error.message.includes("Invalid login") ? "E-mail ou senha incorretos." : errorMessage(error);
+  }
+  const staff = await loadStaff(data.user.id, data.user.email ?? "");
+  if (!staff) {
+    await sb.auth.signOut();
+    return "Esta conta não tem acesso ao painel. Peça para cadastrá-la na equipe.";
+  }
+  user = staff;
+  emit();
+  void reloadAdminData();
+  return null;
 }
 
-export function signOut() {
-  write(null);
+export async function signOut() {
+  await supabaseBrowser().auth.signOut();
+  user = null;
+  clearAdminData();
+  emit();
 }

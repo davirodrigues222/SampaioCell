@@ -6,7 +6,7 @@ import { Boxes, History, Minus, Plus, X } from "lucide-react";
 import { formatDateTime } from "@/lib/admin/format";
 import { stockReason } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import { useAdminUser } from "@/lib/admin/session";
+import { useAction } from "./use-action";
 import type { AdminProduct, StockReason } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
 import { StockBadge } from "./products";
@@ -92,7 +92,7 @@ export function StockPage() {
 }
 
 function StockMover({ product, onClose }: { product: AdminProduct; onClose: () => void }) {
-  const user = useAdminUser();
+  const action = useAction();
   const [direction, setDirection] = useState<"entrada" | "saida">("entrada");
   const [qty, setQty] = useState(1);
   const [reason, setReason] = useState<StockReason>("compra");
@@ -116,12 +116,14 @@ function StockMover({ product, onClose }: { product: AdminProduct; onClose: () =
 
       <form
         className="mt-4 space-y-4"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          if (!user || qty < 1) return;
+          if (qty < 1) return;
           const delta = direction === "entrada" ? qty : -Math.min(qty, product.stock);
           if (!delta) return;
-          adminActions.moveStock(product.id, delta, reason, user.name, note.trim() || undefined);
+          setDone("");
+          const ok = await action.run(() => adminActions.moveStock(product.id, delta, reason, note.trim() || undefined));
+          if (!ok) return;
           setDone(`${direction === "entrada" ? "Entrada" : "Saída"} de ${Math.abs(delta)} registrada.`);
           setQty(1);
           setNote("");
@@ -166,10 +168,12 @@ function StockMover({ product, onClose }: { product: AdminProduct; onClose: () =
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: fornecedor, nota…" className={inputClass} />
         </Field>
 
-        <button type="submit" disabled={direction === "saida" && product.stock === 0} className={`${btn.primary} w-full`}>
+        <button type="submit" disabled={(direction === "saida" && product.stock === 0) || action.pending} className={`${btn.primary} w-full`}>
           Registrar {direction === "entrada" ? `entrada (+${qty})` : `saída (−${Math.min(qty, product.stock)})`}
         </button>
-        <p role="status" className="min-h-5 text-sm text-emerald-700 dark:text-emerald-300">{done}</p>
+        <p role="status" className={`min-h-5 text-sm ${action.error ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+          {action.pending ? "Salvando…" : action.error || done}
+        </p>
       </form>
     </div>
   );

@@ -9,7 +9,7 @@ import { store } from "@/lib/store-info";
 import { customerWhatsapp, formatDate, formatDateTime, formatRelative } from "@/lib/admin/format";
 import { openServiceStatuses, serviceFlow, serviceStatus } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import { useAdminUser } from "@/lib/admin/session";
+import { useAction } from "./use-action";
 import type { ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
@@ -110,32 +110,32 @@ function parseMoney(value: FormDataEntryValue | null) {
 
 export function NewServiceOrder() {
   const router = useRouter();
-  const user = useAdminUser();
-  const [error, setError] = useState("");
-  if (!user) return <AdminLoading />;
+  const action = useAction();
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const get = (k: string) => String(f.get(k) ?? "").trim();
     const phoneDigits = get("telefone").replace(/\D/g, "");
     if (!get("nome") || phoneDigits.length < 10 || !get("modelo") || !get("problema")) {
-      setError("Preencha nome, telefone com DDD, modelo e problema.");
+      action.setError("Preencha nome, telefone com DDD, modelo e problema.");
       return;
     }
-    const so = adminActions.createServiceOrder(
-      {
+    let id = "";
+    const ok = await action.run(async () => {
+      const so = await adminActions.createServiceOrder({
         customer: { name: get("nome"), phone: get("telefone") },
         device: { type: get("tipo") === "tablet" ? "tablet" : "celular", brand: get("marca"), model: get("modelo") },
         problem: get("problema"),
         accessories: get("acessorios") || undefined,
         price: parseMoney(f.get("valor")),
         internalNote: get("obs") || undefined,
-      },
-      user!.name,
-    );
-    router.push(`/admin/os/${so.id}?criada=1`);
+      });
+      id = so.id;
+    });
+    if (ok) router.push(`/admin/os/${id}?criada=1`);
   }
+  const error = action.error;
 
   return (
     <>
@@ -186,7 +186,7 @@ export function NewServiceOrder() {
         <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{error}</p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Link href="/admin/os" className={btn.secondary}>Cancelar</Link>
-          <button type="submit" className={btn.blue}>Abrir OS</button>
+          <button type="submit" disabled={action.pending} className={btn.blue}>{action.pending ? "Abrindo…" : "Abrir OS"}</button>
         </div>
       </form>
     </>
@@ -197,15 +197,14 @@ export function NewServiceOrder() {
 
 export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreated: boolean }) {
   const data = useAdminData();
-  const user = useAdminUser();
-  if (!data || !user) return <AdminLoading />;
+  if (!data) return <AdminLoading />;
   const so = data.serviceOrders.find((s) => s.id === id);
 
   if (!so) {
     return (
       <>
         <PageTitle title="OS não encontrada" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
-        <Card><EmptyState icon={Wrench} title="Esta OS não existe" text="Ela pode ter sido apagada ao restaurar os dados de exemplo." /></Card>
+        <Card><EmptyState icon={Wrench} title="Esta OS não existe" text="Confira o número ou volte para a lista de OS." /></Card>
       </>
     );
   }
@@ -238,7 +237,7 @@ export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreate
         </p>
       )}
 
-      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} by={user.name} />
+      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_20rem] [&>*]:min-w-0">
         <div className="space-y-4">
@@ -301,9 +300,10 @@ function Info({ label, value, wide }: { label: string; value: string; wide?: boo
   );
 }
 
-function StatusChanger({ so, next, by }: { so: ServiceOrder; next?: ServiceStatus; by: string }) {
+function StatusChanger({ so, next }: { so: ServiceOrder; next?: ServiceStatus }) {
   const [choice, setChoice] = useState<ServiceStatus>(next ?? so.status);
   const [note, setNote] = useState("");
+  const action = useAction();
   const needsPrice = choice === "entregue" && !so.price;
 
   return (
@@ -325,7 +325,7 @@ function StatusChanger({ so, next, by }: { so: ServiceOrder; next?: ServiceStatu
           className="grid gap-3 sm:grid-cols-[14rem_1fr_auto] sm:items-end"
           onSubmit={(e) => {
             e.preventDefault();
-            adminActions.setServiceStatus(so.id, choice, by, note.trim() || undefined);
+            void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined));
           }}
         >
           <Field label="Mudar status para">
@@ -338,10 +338,11 @@ function StatusChanger({ so, next, by }: { so: ServiceOrder; next?: ServiceStatu
           <Field label="Observação (opcional)">
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: trocado conector de carga" className={inputClass} />
           </Field>
-          <button type="submit" disabled={choice === so.status} className={btn.primary}>
-            <ArrowRight className="size-4" aria-hidden /> Atualizar
+          <button type="submit" disabled={choice === so.status || action.pending} className={btn.primary}>
+            <ArrowRight className="size-4" aria-hidden /> {action.pending ? "Salvando…" : "Atualizar"}
           </button>
         </form>
+        {action.error && <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
         <p className="mt-2 text-xs text-muted">
           {needsPrice
             ? "Atenção: esta OS está sem valor. Informe o valor abaixo para ela entrar no caixa ao ser entregue."
@@ -354,23 +355,26 @@ function StatusChanger({ so, next, by }: { so: ServiceOrder; next?: ServiceStatu
 
 function ServiceEditor({ so }: { so: ServiceOrder }) {
   const [saved, setSaved] = useState(false);
-  const money = (v?: number) => (v ? String(v).replace(".", ",") : "");
+  const action = useAction();
+  const money = (v?: number) => (v ? v.toFixed(2).replace(".", ",") : "");
 
   return (
     <Card title="Valores e anotações">
       <form
         className="grid gap-4 p-4 sm:grid-cols-2 md:p-5"
         onChange={() => setSaved(false)}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          adminActions.updateServiceOrder(so.id, {
-            price: parseMoney(f.get("valor")),
-            partsCost: parseMoney(f.get("custo")),
-            publicNote: String(f.get("publica") ?? "").trim() || undefined,
-            internalNote: String(f.get("interna") ?? "").trim() || undefined,
-          });
-          setSaved(true);
+          const ok = await action.run(() =>
+            adminActions.updateServiceOrder(so.id, {
+              price: parseMoney(f.get("valor")),
+              partsCost: parseMoney(f.get("custo")),
+              publicNote: String(f.get("publica") ?? "").trim() || undefined,
+              internalNote: String(f.get("interna") ?? "").trim() || undefined,
+            }),
+          );
+          setSaved(ok);
         }}
       >
         <Field label="Valor do serviço (R$)">
@@ -386,8 +390,12 @@ function ServiceEditor({ so }: { so: ServiceOrder }) {
           <textarea name="interna" defaultValue={so.internalNote} className={textareaClass} />
         </Field>
         <div className="flex items-center gap-3 sm:col-span-2">
-          <button type="submit" className={btn.secondary}>Salvar</button>
-          <span role="status" className="text-sm text-muted">{saved ? "Salvo!" : ""}</span>
+          <button type="submit" disabled={action.pending} className={btn.secondary}>
+            {action.pending ? "Salvando…" : "Salvar"}
+          </button>
+          <span role="status" className={`text-sm ${action.error ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
+            {action.error || (saved ? "Salvo!" : "")}
+          </span>
           {so.price && so.partsCost ? (
             <span className="ml-auto text-sm text-muted">
               Lucro estimado: <strong className="text-text tabular-nums">{formatPrice(so.price - so.partsCost)}</strong>

@@ -26,6 +26,7 @@ export const orderChannel: Record<OrderChannel, string> = {
 };
 
 export const paymentMethod: Record<PaymentMethod, string> = {
+  "a-combinar": "A combinar",
   pix: "Pix",
   dinheiro: "Dinheiro",
   cartao: "Cartão",

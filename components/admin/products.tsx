@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExternalLink, ImageOff, Package, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, ImageOff, ImagePlus, Package, Plus, Trash2 } from "lucide-react";
 import { categories, getCategory } from "@/lib/catalog";
 import { formatPrice } from "@/lib/format";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import { useAdminUser } from "@/lib/admin/session";
+import { useAction } from "./use-action";
 import type { AdminProduct } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
 import { AdminLoading, Badge, Card, EmptyState, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
@@ -54,8 +54,13 @@ export function ProductsList() {
             {list.map((p) => (
               <li key={p.id}>
                 <Link href={`/admin/produtos/${p.id}`} className={`flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5 ${p.active ? "" : "opacity-60"}`}>
-                  <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-text/6 text-muted sm:inline-flex">
-                    <Package className="size-5" aria-hidden />
+                  <span className="inline-flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-text/6 text-muted">
+                    {p.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- miniatura pequena, sem otimização
+                      <img src={p.image} alt="" className="size-full object-cover" loading="lazy" />
+                    ) : (
+                      <Package className="size-5" aria-hidden />
+                    )}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{p.name}</p>
@@ -73,7 +78,18 @@ export function ProductsList() {
             ))}
           </ul>
         ) : (
-          <EmptyState icon={Package} title="Nenhum produto encontrado" />
+          data.products.length ? (
+            <EmptyState icon={Package} title="Nenhum produto encontrado" text="Mude a busca ou a categoria." />
+          ) : (
+            <div className="flex flex-col items-center px-4 py-12 text-center">
+              <Package className="size-8 text-muted" aria-hidden />
+              <p className="mt-3 font-semibold">Nenhum produto cadastrado ainda</p>
+              <p className="mt-1 max-w-sm text-sm text-muted">Cadastre os produtos da loja: eles aparecem no site assim que forem salvos.</p>
+              <Link href="/admin/produtos/novo" className={`${btn.primary} mt-5`}>
+                <Plus className="size-4" aria-hidden /> Cadastrar o primeiro produto
+              </Link>
+            </div>
+          )
         )}
       </Card>
     </>
@@ -96,10 +112,10 @@ const money = (v?: number) => (v ? v.toFixed(2).replace(".", ",") : "");
 
 export function ProductForm({ id }: { id?: string }) {
   const data = useAdminData();
-  const user = useAdminUser();
   const router = useRouter();
-  const [error, setError] = useState("");
-  if (!data || !user) return <AdminLoading />;
+  const action = useAction();
+  const [photo, setPhoto] = useState<{ file: File | null; remove: boolean }>({ file: null, remove: false });
+  if (!data) return <AdminLoading />;
 
   const product = id ? data.products.find((p) => p.id === id) : undefined;
   if (id && !product) {
@@ -111,35 +127,37 @@ export function ProductForm({ id }: { id?: string }) {
     );
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const get = (k: string) => String(f.get(k) ?? "").trim();
     const price = parseMoney(f.get("preco"));
     const stock = Math.max(0, Math.floor(Number(get("estoque") || 0)));
     if (!get("nome") || !price) {
-      setError("Informe pelo menos o nome e o preço de venda.");
+      action.setError("Informe pelo menos o nome e o preço de venda.");
       return;
     }
     const compareAtPrice = parseMoney(f.get("preco_antigo"));
-    adminActions.saveProduct(
-      {
-        id: product?.id,
-        name: get("nome"),
-        category: get("categoria"),
-        price,
-        compareAtPrice: compareAtPrice && compareAtPrice > price ? compareAtPrice : undefined,
-        cost: parseMoney(f.get("custo")),
-        description: get("descricao"),
-        stock,
-        minStock: Math.max(0, Math.floor(Number(get("minimo") || 0))),
-        featured: f.get("destaque") === "on",
-        active: f.get("ativo") === "on",
-        image: product?.image,
-      },
-      user!.name,
+    const ok = await action.run(() =>
+      adminActions.saveProduct(
+        {
+          id: product?.id,
+          name: get("nome"),
+          category: get("categoria"),
+          price,
+          compareAtPrice: compareAtPrice && compareAtPrice > price ? compareAtPrice : undefined,
+          cost: parseMoney(f.get("custo")),
+          description: get("descricao"),
+          stock,
+          minStock: Math.max(0, Math.floor(Number(get("minimo") || 0))),
+          featured: f.get("destaque") === "on",
+          active: f.get("ativo") === "on",
+        },
+        photo.file,
+        photo.remove,
+      ),
     );
-    router.push("/admin/produtos");
+    if (ok) router.push("/admin/produtos");
   }
 
   const margin = product?.cost ? Math.round(((product.price - product.cost) / product.price) * 100) : undefined;
@@ -204,33 +222,84 @@ export function ProductForm({ id }: { id?: string }) {
         </Card>
 
         <Card title="Foto">
-          <div className="flex items-center gap-3 p-4 text-sm text-muted md:p-5">
-            <ImageOff className="size-5 shrink-0" aria-hidden />
-            O envio de fotos chega junto com o banco de dados. Por enquanto, o site mostra a arte da categoria.
-          </div>
+          <PhotoField current={photo.remove ? undefined : product?.image} onChange={setPhoto} />
         </Card>
 
-        <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{error}</p>
+        <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
           {product && (
             <button
               type="button"
               className={`${btn.danger} sm:mr-auto`}
-              onClick={() => {
-                if (confirm(`Apagar "${product.name}"? Para só tirar do site, desmarque "Aparece no site".`)) {
-                  adminActions.deleteProduct(product.id);
-                  router.push("/admin/produtos");
-                }
+              disabled={action.pending}
+              onClick={async () => {
+                if (!confirm(`Apagar "${product.name}"? Para só tirar do site, desmarque "Aparece no site".`)) return;
+                if (await action.run(() => adminActions.deleteProduct(product.id))) router.push("/admin/produtos");
               }}
             >
               <Trash2 className="size-4" aria-hidden /> Apagar
             </button>
           )}
           <Link href="/admin/produtos" className={`${btn.secondary} sm:ml-auto`}>Cancelar</Link>
-          <button type="submit" className={btn.primary}>{product ? "Salvar alterações" : "Cadastrar produto"}</button>
+          <button type="submit" disabled={action.pending} className={btn.primary}>
+            {action.pending ? "Salvando…" : product ? "Salvar alterações" : "Cadastrar produto"}
+          </button>
         </div>
       </form>
     </>
+  );
+}
+
+/** Escolher/trocar/remover a foto. No celular, abre a câmera ou a galeria. */
+function PhotoField({ current, onChange }: { current?: string; onChange: (v: { file: File | null; remove: boolean }) => void }) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const shown = preview ?? current;
+
+  return (
+    <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center md:p-5">
+      <div className="relative size-32 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface">
+        {shown ? (
+          // eslint-disable-next-line @next/next/no-img-element -- prévia local (blob:) antes do envio
+          <img src={shown} alt="Foto do produto" className="size-full object-cover" />
+        ) : (
+          <span className="flex size-full flex-col items-center justify-center gap-1 text-xs text-muted">
+            <ImageOff className="size-6" aria-hidden /> Sem foto
+          </span>
+        )}
+      </div>
+      <div className="space-y-2 text-sm">
+        <label className={`${btn.secondary} cursor-pointer`}>
+          <ImagePlus className="size-4" aria-hidden />
+          {shown ? "Trocar foto" : "Escolher foto"}
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              if (preview) URL.revokeObjectURL(preview);
+              setPreview(URL.createObjectURL(file));
+              onChange({ file, remove: false });
+            }}
+          />
+        </label>
+        {shown && (
+          <button
+            type="button"
+            className={`${btn.ghost} text-red-700 dark:text-red-300`}
+            onClick={() => {
+              if (preview) URL.revokeObjectURL(preview);
+              setPreview(null);
+              onChange({ file: null, remove: true });
+            }}
+          >
+            Remover foto
+          </button>
+        )}
+        <p className="text-xs text-muted">Foto quadrada fica melhor. Ela é diminuída automaticamente antes de enviar.</p>
+      </div>
+    </div>
   );
 }
 

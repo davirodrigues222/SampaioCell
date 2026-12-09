@@ -1,7 +1,6 @@
 /**
  * Tipos do painel administrativo.
- * Fase 3 (demonstração): os dados vivem no navegador (localStorage).
- * Fase 4: estes mesmos formatos viram tabelas no Supabase.
+ * Formato que as telas usam. Os dados vêm do Supabase (lib/admin/store.ts converte as linhas do banco).
  */
 import type { Product } from "@/lib/catalog";
 
@@ -38,7 +37,7 @@ export type StockMove = {
 
 export type OrderStatus = "novo" | "confirmado" | "separado" | "enviado" | "entregue" | "cancelado";
 export type OrderChannel = "whatsapp" | "online";
-export type PaymentMethod = "pix" | "dinheiro" | "cartao" | "mercado-pago";
+export type PaymentMethod = "a-combinar" | "pix" | "dinheiro" | "cartao" | "mercado-pago";
 
 export type OrderItem = {
   productId: string;
@@ -110,7 +109,6 @@ export type FinanceEntry = {
 };
 
 export type AdminData = {
-  version: 1;
   products: AdminProduct[];
   stockMoves: StockMove[];
   orders: Order[];

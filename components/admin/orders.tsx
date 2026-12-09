@@ -7,7 +7,7 @@ import { formatPrice } from "@/lib/format";
 import { customerWhatsapp, formatDateTime, formatRelative } from "@/lib/admin/format";
 import { orderChannel, orderNext, orderStatus, paymentMethod } from "@/lib/admin/labels";
 import { adminActions, orderTotal, useAdminData } from "@/lib/admin/store";
-import { useAdminUser } from "@/lib/admin/session";
+import { runOrAlert, useAction } from "./use-action";
 import type { OrderStatus } from "@/lib/admin/types";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
@@ -102,15 +102,15 @@ const nextLabel: Partial<Record<OrderStatus, string>> = {
 
 export function OrderDetail({ id }: { id: string }) {
   const data = useAdminData();
-  const user = useAdminUser();
-  if (!data || !user) return <AdminLoading />;
+  const action = useAction();
+  if (!data) return <AdminLoading />;
 
   const order = data.orders.find((o) => o.id === id);
   if (!order) {
     return (
       <>
         <PageTitle title="Pedido não encontrado" back={{ href: "/admin/pedidos", label: "Pedidos" }} />
-        <Card><EmptyState icon={ShoppingBag} title="Este pedido não existe" text="Ele pode ter sido apagado ao restaurar os dados de exemplo." /></Card>
+        <Card><EmptyState icon={ShoppingBag} title="Este pedido não existe" text="Confira o número ou volte para a lista de pedidos." /></Card>
       </>
     );
   }
@@ -142,17 +142,22 @@ export function OrderDetail({ id }: { id: string }) {
             <button
               type="button"
               className={btn.danger}
-              onClick={() => confirm(`Cancelar o pedido #${order.number}?${order.stockTaken ? " Os itens voltam para o estoque." : ""}`) && adminActions.setOrderStatus(order.id, "cancelado", user.name)}
+              disabled={action.pending}
+              onClick={() =>
+                confirm(`Cancelar o pedido #${order.number}?${order.stockTaken ? " Os itens voltam para o estoque." : ""}`) &&
+                action.run(() => adminActions.setOrderStatus(order.id, "cancelado"))
+              }
             >
               <Ban className="size-4" aria-hidden /> Cancelar
             </button>
             {next && (
-              <button type="button" className={btn.primary} onClick={() => adminActions.setOrderStatus(order.id, next, user.name)}>
+              <button type="button" className={btn.primary} disabled={action.pending} onClick={() => action.run(() => adminActions.setOrderStatus(order.id, next))}>
                 {next === "entregue" ? <Check className="size-4" aria-hidden /> : <ArrowRight className="size-4" aria-hidden />}
-                {nextLabel[next]}
+                {action.pending ? "Salvando…" : nextLabel[next]}
               </button>
             )}
           </div>
+          {action.error && <p role="alert" className="text-sm font-medium text-red-700 sm:basis-full dark:text-red-300">{action.error}</p>}
         </div>
       )}
 
@@ -209,7 +214,10 @@ export function OrderDetail({ id }: { id: string }) {
                   type="checkbox"
                   checked={order.paid}
                   disabled={order.status === "cancelado"}
-                  onChange={(e) => adminActions.updateOrder(order.id, { paid: e.target.checked })}
+                  onChange={(e) => {
+                    const paid = e.target.checked;
+                    void runOrAlert(() => adminActions.updateOrder(order.id, { paid }));
+                  }}
                   className="size-5 accent-brand-orange"
                 />
                 <span className="font-semibold">Pagamento recebido</span>
@@ -249,16 +257,19 @@ function OrderExtras({ id, trackingCode, notes, online }: { id: string; tracking
   const [code, setCode] = useState(trackingCode ?? "");
   const [text, setText] = useState(notes ?? "");
   const [saved, setSaved] = useState(false);
+  const action = useAction();
   const dirty = code !== (trackingCode ?? "") || text !== (notes ?? "");
 
   return (
     <Card title="Anotações">
       <form
         className="space-y-4 px-4 py-4 md:px-5"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          adminActions.updateOrder(id, { trackingCode: code.trim() || undefined, notes: text.trim() || undefined });
-          setSaved(true);
+          const ok = await action.run(() =>
+            adminActions.updateOrder(id, { trackingCode: code.trim().toUpperCase() || undefined, notes: text.trim() || undefined }),
+          );
+          setSaved(ok);
         }}
       >
         {online && (
@@ -270,8 +281,12 @@ function OrderExtras({ id, trackingCode, notes, online }: { id: string; tracking
           <textarea value={text} onChange={(e) => { setText(e.target.value); setSaved(false); }} className={textareaClass} />
         </Field>
         <div className="flex items-center gap-3">
-          <button type="submit" disabled={!dirty} className={btn.secondary}>Salvar</button>
-          <span role="status" className="text-sm text-muted">{saved && !dirty ? "Salvo!" : ""}</span>
+          <button type="submit" disabled={!dirty || action.pending} className={btn.secondary}>
+            {action.pending ? "Salvando…" : "Salvar"}
+          </button>
+          <span role="status" className={`text-sm ${action.error ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
+            {action.error || (saved && !dirty ? "Salvo!" : "")}
+          </span>
         </div>
       </form>
     </Card>
