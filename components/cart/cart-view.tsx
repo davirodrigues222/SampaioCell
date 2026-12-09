@@ -253,6 +253,11 @@ export function CartView() {
           ou dinheiro) e retirada.
           {delivery === "nacional" && " Para envios, calculamos o frete e combinamos tudo por lá enquanto o pagamento online não fica pronto."}
         </p>
+        <p className="text-xs leading-relaxed text-muted">
+          Ao finalizar, você concorda com os{" "}
+          <Link href="/termos" className="font-semibold text-text underline">Termos de uso</Link> e a{" "}
+          <Link href="/privacidade" className="font-semibold text-text underline">Política de privacidade</Link>.
+        </p>
       </aside>
 
       {/* Celular: total e finalizar sempre à mão enquanto o resumo não está na tela */}

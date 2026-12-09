@@ -1,0 +1,127 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LegalBody, LegalSection, StoreIdentity } from "@/components/legal-page";
+import { PageHeader } from "@/components/page-header";
+import { store } from "@/lib/store-info";
+
+export const metadata: Metadata = {
+  title: "Política de privacidade",
+  description: "Quais dados a Sampaio Cell coleta, para que usa, com quem compartilha e como você exerce seus direitos (LGPD).",
+};
+
+export default function PrivacyPage() {
+  return (
+    <>
+      <PageHeader
+        title="Política de privacidade"
+        description="Quais dados pedimos, para que usamos e como você controla as suas informações."
+        crumbs={[{ href: "/", label: "Início" }, { label: "Privacidade" }]}
+      />
+      <LegalBody
+        intro={
+          <p>
+            A {store.name} pede só os dados necessários para atender você. Esta política explica como tratamos esses dados, de
+            acordo com a Lei Geral de Proteção de Dados (LGPD, Lei nº 13.709/2018).
+          </p>
+        }
+      >
+        <LegalSection id="responsavel" title="1. Quem cuida dos seus dados">
+          <p>A responsável pelos seus dados (controladora) é:</p>
+          <StoreIdentity />
+          <p>Para qualquer assunto sobre seus dados, o canal de atendimento é o nosso WhatsApp.</p>
+        </LegalSection>
+
+        <LegalSection id="coleta" title="2. Quais dados coletamos">
+          <ul>
+            <li>
+              <strong>Ao fazer um pedido pelo site:</strong> nome, número de WhatsApp, cidade (para envios), os produtos escolhidos e o valor.
+            </li>
+            <li>
+              <strong>Ao deixar um aparelho na assistência:</strong> nome, telefone, marca e modelo do aparelho, o defeito informado e os acessórios deixados junto.
+            </li>
+            <li>
+              <strong>Ao conversar pelo WhatsApp:</strong> as mensagens e o número que você usa para falar com a gente.
+            </li>
+            <li>
+              <strong>Dados técnicos de acesso:</strong> como em qualquer site, o servidor registra automaticamente informações como endereço IP, data e hora do acesso e tipo de navegador.
+            </li>
+          </ul>
+          <p>
+            <strong>Não pedimos CPF, endereço completo nem dados de cartão pelo site.</strong> Se um envio precisar do endereço, ele é combinado pelo WhatsApp.
+          </p>
+        </LegalSection>
+
+        <LegalSection id="navegador" title="3. O que fica guardado no seu aparelho">
+          <ul>
+            <li>A sua <strong>sacola de compras</strong> e a <strong>preferência de tema</strong> (claro ou escuro) ficam guardadas só no seu navegador, para não se perderem quando você fecha a página. Esses dados não são enviados para a loja enquanto você não finaliza o pedido.</li>
+            <li>Você pode apagar tudo limpando os dados do site nas configurações do navegador.</li>
+            <li><strong>Não usamos cookies de propaganda nem ferramentas de rastreamento ou estatística de visitas.</strong></li>
+          </ul>
+        </LegalSection>
+
+        <LegalSection id="uso" title="4. Para que usamos os dados">
+          <ul>
+            <li><strong>Atender o seu pedido ou conserto:</strong> confirmar, separar, entregar, consertar e dar garantia. É a execução do que você contratou (LGPD, art. 7º, V).</li>
+            <li><strong>Falar com você</strong> sobre o pedido, o orçamento ou o andamento do conserto, pelo WhatsApp.</li>
+            <li><strong>Cumprir obrigações legais</strong>, como registros de vendas exigidos pela legislação fiscal e de defesa do consumidor (art. 7º, II).</li>
+            <li><strong>Manter o site seguro</strong>, prevenindo fraudes e acessos indevidos (legítimo interesse, art. 7º, IX).</li>
+          </ul>
+          <p><strong>Não vendemos seus dados</strong> e não usamos seus dados para propaganda de outras empresas.</p>
+        </LegalSection>
+
+        <LegalSection id="compartilhamento" title="5. Com quem os dados são compartilhados">
+          <p>Usamos alguns serviços de outras empresas para o site funcionar. Eles recebem só o necessário para prestar o serviço:</p>
+          <ul>
+            <li><strong>Supabase:</strong> banco de dados onde ficam os pedidos e as ordens de serviço.</li>
+            <li><strong>Vercel:</strong> hospedagem do site.</li>
+            <li><strong>WhatsApp (Meta):</strong> quando você envia a mensagem do pedido ou fala com a gente por lá.</li>
+            <li><strong>Google Maps:</strong> o mapa da loja (na página inicial, em Sobre e em Contato) é carregado do Google, que pode coletar dados de acesso conforme a política dele.</li>
+            <li><strong>Transportadora</strong>, quando houver envio para outra cidade: nome e endereço de entrega.</li>
+          </ul>
+          <p>
+            Alguns desses serviços guardam dados em servidores fora do Brasil. Nesses casos, escolhemos empresas que adotam
+            medidas de proteção compatíveis com a LGPD. Também podemos fornecer dados a autoridades quando a lei exigir.
+          </p>
+        </LegalSection>
+
+        <LegalSection id="guarda" title="6. Por quanto tempo guardamos">
+          <ul>
+            <li>Pedidos e ordens de serviço ficam guardados pelo tempo necessário para a garantia e pelo prazo exigido pela legislação fiscal e de defesa do consumidor (em geral, até 5 anos).</li>
+            <li>Depois disso, os dados são apagados ou anonimizados (sem como identificar você).</li>
+          </ul>
+        </LegalSection>
+
+        <LegalSection id="seguranca" title="7. Segurança">
+          <p>
+            O acesso aos pedidos e às ordens de serviço é restrito à equipe da loja, com login e senha, e a conexão com o site é
+            criptografada. A consulta pública de conserto mostra só o aparelho, o andamento, os recados da loja e o valor do orçamento, e exige o número da OS
+            e os 4 últimos dígitos do telefone cadastrado.
+          </p>
+        </LegalSection>
+
+        <LegalSection id="direitos" title="8. Seus direitos">
+          <p>Pela LGPD (art. 18), você pode pedir a qualquer momento:</p>
+          <ul>
+            <li>confirmação de que tratamos seus dados e acesso a eles;</li>
+            <li>correção de dados incompletos ou errados;</li>
+            <li>anonimização, bloqueio ou eliminação de dados desnecessários;</li>
+            <li>eliminação dos seus dados, exceto os que a lei nos obriga a guardar;</li>
+            <li>informação sobre com quem compartilhamos seus dados;</li>
+            <li>portabilidade dos dados para outro fornecedor.</li>
+          </ul>
+          <p>
+            Para isso, fale com a gente pelo WhatsApp {store.phoneDisplay}. Respondemos o mais rápido possível. Se não ficar
+            satisfeito, você também pode procurar a Autoridade Nacional de Proteção de Dados (ANPD).
+          </p>
+        </LegalSection>
+
+        <LegalSection id="mudancas" title="9. Mudanças nesta política">
+          <p>
+            Se mudarmos a forma de tratar seus dados (por exemplo, ao ativar o pagamento online), esta página será atualizada e
+            a data no topo mudará. Veja também os nossos <Link href="/termos" className="font-semibold text-accent underline">Termos de uso</Link>.
+          </p>
+        </LegalSection>
+      </LegalBody>
+    </>
+  );
+}

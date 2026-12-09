@@ -22,6 +22,14 @@ export const store = {
   linktreeUrl: "https://linktr.ee/Sampaio_cell",
   email: null as string | null, // a definir
 
+  /** Dados da empresa para os Termos e a Política de Privacidade (aparecem só se preenchidos). */
+  legal: {
+    razaoSocial: null as string | null, // a definir
+    cnpj: null as string | null, // a definir, ex.: "00.000.000/0001-00"
+  },
+  /** Data da última revisão dos Termos de Uso e da Política de Privacidade. */
+  legalUpdatedAt: "9 de dezembro de 2026",
+
   google: {
     rating: 4.3,
     reviewCount: 27,

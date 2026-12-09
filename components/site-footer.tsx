@@ -97,8 +97,14 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-line">
         <div className="container-page flex flex-col gap-1 py-5 text-xs text-muted sm:flex-row sm:justify-between md:py-6">
-          <p>© {store.name}. Todos os direitos reservados.</p>
-          <p>Fortaleza — Ceará</p>
+          <p>
+            © {store.name}. Todos os direitos reservados.
+            {store.legal.cnpj ? ` CNPJ ${store.legal.cnpj}.` : ""}
+          </p>
+          <p className="flex gap-4">
+            <Link href="/termos" className="inline-flex min-h-11 items-center hover:text-text sm:min-h-0">Termos de uso</Link>
+            <Link href="/privacidade" className="inline-flex min-h-11 items-center hover:text-text sm:min-h-0">Privacidade</Link>
+          </p>
         </div>
       </div>
     </footer>
