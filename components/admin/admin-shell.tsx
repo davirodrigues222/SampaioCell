@@ -6,12 +6,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Boxes,
-  ExternalLink,
   LayoutDashboard,
-  LogOut,
   Menu,
   Package,
   RefreshCw,
+  Settings,
   WifiOff,
   ShoppingBag,
   Wallet,
@@ -20,8 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { reloadAdminData, useAdminData, useAdminError } from "@/lib/admin/store";
-import { signOut, useAdminUser } from "@/lib/admin/session";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { useAdminUser } from "@/lib/admin/session";
 import { AdminLoading } from "./ui";
 
 type NavItem = { href: string; label: string; short?: string; icon: LucideIcon; mobile?: boolean };
@@ -33,6 +31,7 @@ const nav: NavItem[] = [
   { href: "/admin/produtos", label: "Produtos", icon: Package, mobile: true },
   { href: "/admin/estoque", label: "Estoque", icon: Boxes },
   { href: "/admin/financeiro", label: "Financeiro", short: "Caixa", icon: Wallet, mobile: true },
+  { href: "/admin/configuracoes", label: "Configurações", icon: Settings },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -78,9 +77,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Painel" className="flex-1 overflow-y-auto px-3 py-2">
           <NavList pathname={pathname} badges={badges} />
         </nav>
-        <div className="border-t border-line p-3">
-          <AccountBlock name={user.name} role={user.role} />
-        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -88,7 +84,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-line bg-ink/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
           <div className="flex h-14 items-center justify-between gap-2 px-[max(0.75rem,env(safe-area-inset-left))]">
             <Brand compact />
-            <MobileDrawer pathname={pathname} badges={badges} name={user.name} role={user.role} />
+            <MobileDrawer pathname={pathname} badges={badges} />
           </div>
         </header>
 
@@ -142,32 +138,6 @@ function NavList({ pathname, badges, onNavigate }: { pathname: string; badges: R
         );
       })}
     </ul>
-  );
-}
-
-function AccountBlock({ name, role }: { name: string; role: string }) {
-  const router = useRouter();
-  return (
-    <div className="space-y-1">
-      <div className="px-3 pb-2">
-        <p className="font-semibold">{name}</p>
-        <p className="text-xs text-muted">{role === "dono" ? "Vendas e produtos" : "Assistência técnica"}</p>
-      </div>
-      <Link href="/" target="_blank" className="pressable flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold hover:bg-text/5">
-        <ExternalLink className="size-4" aria-hidden /> Ver o site
-      </Link>
-      <ThemeToggle variant="row" className="min-h-11! px-3! text-sm" />
-      <button
-        type="button"
-        onClick={async () => {
-          await signOut();
-          router.replace("/admin/entrar");
-        }}
-        className="pressable flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300"
-      >
-        <LogOut className="size-4" aria-hidden /> Sair
-      </button>
-    </div>
   );
 }
 
@@ -225,7 +195,7 @@ function MobileTabBar({ pathname, badges }: { pathname: string; badges: Record<s
   );
 }
 
-function MobileDrawer({ pathname, badges, name, role }: { pathname: string; badges: Record<string, number>; name: string; role: string }) {
+function MobileDrawer({ pathname, badges }: { pathname: string; badges: Record<string, number> }) {
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -260,9 +230,6 @@ function MobileDrawer({ pathname, badges, name, role }: { pathname: string; badg
             <nav aria-label="Painel" className="p-3">
               <NavList pathname={pathname} badges={badges} onNavigate={() => setOpen(false)} />
             </nav>
-            <div className="mt-auto border-t border-line p-3">
-              <AccountBlock name={name} role={role} />
-            </div>
           </div>
         </div>
       )}
