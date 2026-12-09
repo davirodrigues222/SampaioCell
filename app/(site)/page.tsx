@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, BadgeCheck, Clock, ShieldCheck, Store } from "lucide-react";
 import { CategoryIconView, ServiceIconView, WhatsAppIcon } from "@/components/icons";
 import { GoogleRating } from "@/components/google-rating";
+import { HeroSlideshow } from "@/components/hero-slideshow";
 import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
 import { StoreGallery, storePhotos } from "@/components/store-gallery";
@@ -66,15 +67,7 @@ export default async function HomePage() {
 
           <div className="relative mx-auto w-full max-w-xl lg:max-w-none">
             <div className="relative aspect-[16/10] overflow-hidden rounded-3xl border border-line sm:aspect-[4/3] lg:aspect-[4/5] lg:rounded-[2rem]">
-              <Image
-                src="/images/tecnico-reparo-1.webp"
-                alt="Técnico da Sampaio Cell reparando um celular na bancada"
-                fill
-                preload
-                sizes="(min-width: 1024px) 40vw, (min-width: 640px) 576px, 100vw"
-                className="object-cover object-[50%_45%]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+              <HeroSlideshow />
             </div>
             <div className="absolute -bottom-5 left-4 flex items-center gap-3 rounded-2xl border border-line bg-ink/95 px-4 py-3 shadow-xl lg:-left-6">
               <span className="flex size-10 items-center justify-center rounded-xl bg-brand-orange/15">
