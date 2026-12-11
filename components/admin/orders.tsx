@@ -6,13 +6,13 @@ import { ArrowRight, Ban, Check, MessageCircle, Package, PackageCheck, PackageX,
 import { formatPrice } from "@/lib/format";
 import { customerWhatsapp, formatDateTime, formatRelative } from "@/lib/admin/format";
 import { orderChannel, orderNext, orderStatus, paymentMethod } from "@/lib/admin/labels";
-import { adminActions, orderTotal, useAdminData } from "@/lib/admin/store";
+import { adminActions, isAwaitingPayment, orderTotal, useAdminData } from "@/lib/admin/store";
 import { runOrAlert, useAction } from "./use-action";
 import { OrderReturnDialog } from "./order-return";
 import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
-type Filter = "abertos" | OrderStatus | "todos";
+type Filter = "abertos" | "aguardando" | OrderStatus | "todos";
 type Origin = "todas" | "site" | "balcao";
 
 const originOf = (c: OrderChannel): Exclude<Origin, "todas"> => (c === "balcao" ? "balcao" : "site");
@@ -42,20 +42,25 @@ export function OrdersList() {
   if (!data) return <AdminLoading />;
 
   const isOpen = (s: OrderStatus) => s !== "entregue" && s !== "cancelado" && s !== "devolvido";
+  // quem foi pagar online e não pagou fica num filtro próprio, para não se misturar com os pedidos de verdade
+  const matches = (o: Order, f: Filter) =>
+    f === "aguardando"
+      ? isAwaitingPayment(o)
+      : !isAwaitingPayment(o) && (f === "todos" || (f === "abertos" ? isOpen(o.status) : o.status === f));
   const q = query.trim().toLowerCase();
   const byOrigin = data.orders.filter((o) => origin === "todas" || originOf(o.channel) === origin);
   const orders = byOrigin
-    .filter((o) => (filter === "todos" ? true : filter === "abertos" ? isOpen(o.status) : o.status === filter))
+    .filter((o) => matches(o, filter))
     .filter((o) => !q || o.customer.name.toLowerCase().includes(q) || String(o.number).includes(q))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  const count = (f: Filter) =>
-    byOrigin.filter((o) => (f === "todos" ? true : f === "abertos" ? isOpen(o.status) : o.status === f)).length;
+  const count = (f: Filter) => byOrigin.filter((o) => matches(o, f)).length;
 
   const allOptions: { value: Filter; label: string; count?: number }[] = [
     { value: "todos", label: "Todas", count: count("todos") },
     { value: "abertos", label: "Em aberto", count: count("abertos") },
     { value: "novo", label: "Novos", count: count("novo") },
+    { value: "aguardando", label: "Aguardando pagamento", count: count("aguardando") },
     { value: "enviado", label: "Enviados", count: count("enviado") },
     { value: "entregue", label: "Entregues", count: count("entregue") },
     { value: "cancelado", label: "Cancelados", count: count("cancelado") },
@@ -63,7 +68,7 @@ export function OrdersList() {
   ];
   // venda no balcão já nasce entregue: só faz sentido "todas" e "devolvidas"
   const options = origin === "balcao" ? allOptions.filter((o) => o.value === "todos" || o.value === "devolvido") : allOptions;
-  const countOrigin = (o: Origin) => data.orders.filter((x) => o === "todas" || originOf(x.channel) === o).length;
+  const countOrigin = (o: Origin) => data.orders.filter((x) => !isAwaitingPayment(x) && (o === "todas" || originOf(x.channel) === o)).length;
 
   return (
     <>
@@ -113,12 +118,16 @@ export function OrdersList() {
                       <span className="text-muted tabular-nums">#{o.number}</span> {o.customer.name}
                     </p>
                     <p className="truncate text-sm text-muted">
-                      {orderChannel[o.channel]} · {formatRelative(o.createdAt)}
+                      {orderChannel[o.channel]} · {o.mpPaymentId && o.paid ? "Pago online · " : ""}{formatRelative(o.createdAt)}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <span className="font-semibold tabular-nums">{formatPrice(orderTotal(o))}</span>
-                    <Badge tone={orderStatus[o.status].tone}>{orderStatus[o.status].label}</Badge>
+                    {isAwaitingPayment(o) ? (
+                      <Badge tone="warning">Aguardando pagamento</Badge>
+                    ) : (
+                      <Badge tone={orderStatus[o.status].tone}>{orderStatus[o.status].label}</Badge>
+                    )}
                   </div>
                 </Link>
               </li>
@@ -187,7 +196,9 @@ export function OrderDetail({ id }: { id: string }) {
       {!closed && (
         <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-line bg-card p-4 shadow-soft sm:flex-row sm:items-center">
           <p className="flex-1 text-sm text-muted">
-            {order.status === "novo"
+            {isAwaitingPayment(order)
+              ? "O cliente abriu o pagamento online e ainda não pagou. Quando pagar, o pedido é confirmado sozinho."
+              : order.status === "novo"
               ? "Confira os itens e o pagamento com o cliente. Ao confirmar, o estoque é baixado."
               : "Atualize o status conforme o pedido anda."}
           </p>
@@ -197,7 +208,7 @@ export function OrderDetail({ id }: { id: string }) {
               className={btn.danger}
               disabled={action.pending}
               onClick={() =>
-                confirm(`Cancelar o pedido #${order.number}?${order.stockTaken ? " Os itens voltam para o estoque." : ""}`) &&
+                confirm(`Cancelar o pedido #${order.number}?${order.stockTaken ? " Os itens voltam para o estoque." : ""}${order.mpPaymentId && order.paid ? " ATENÇÃO: ele foi pago online. O dinheiro NÃO volta sozinho: devolva pelo aplicativo do Mercado Pago." : ""}`) &&
                 action.run(() => adminActions.setOrderStatus(order.id, "cancelado"))
               }
             >
@@ -280,10 +291,11 @@ export function OrderDetail({ id }: { id: string }) {
           <Card title="Pagamento">
             <div className="space-y-3 px-4 py-3 text-sm md:px-5">
               <p>{order.paymentLabel ?? paymentMethod[order.payment]}</p>
+              {order.mpPaymentId && <p className="text-muted">Nº do pagamento: <span className="tabular-nums">{order.mpPaymentId}</span></p>}
               {order.fee > 0 && (
                 <dl className="space-y-1 rounded-xl bg-text/5 px-3 py-2">
                   <div className="flex justify-between text-muted">
-                    <dt>Taxa da maquininha</dt>
+                    <dt>{order.mpPaymentId ? "Taxa do Mercado Pago" : "Taxa da maquininha"}</dt>
                     <dd className="tabular-nums">− {formatPrice(order.fee)}</dd>
                   </div>
                   <div className="flex justify-between font-semibold">

@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronRight, PackagePlus, Plus, ShoppingBag, TrendingUp
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatRelative, monthKey } from "@/lib/admin/format";
 import { openServiceStatuses, orderStatus, serviceStatus } from "@/lib/admin/labels";
-import { orderTotal, useAdminData } from "@/lib/admin/store";
+import { isAwaitingPayment, orderTotal, useAdminData } from "@/lib/admin/store";
 import { useAdminUser } from "@/lib/admin/session";
 import { AdminLoading, Badge, Card, EmptyState, StatTile, btn } from "./ui";
 
@@ -23,7 +23,7 @@ export function Dashboard() {
   const attentionOs = data.serviceOrders
     .filter((s) => s.status === "pronto" || s.status === "aguardando-aprovacao" || s.status === "recebido")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const newOrders = data.orders.filter((o) => o.status === "novo");
+  const newOrders = data.orders.filter((o) => o.status === "novo" && !isAwaitingPayment(o));
   const lowStock = data.products.filter((p) => p.active && p.stock <= p.minStock).sort((a, b) => a.stock - b.stock);
 
   const dateLabel = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", weekday: "long", day: "numeric", month: "long" }).format(new Date());

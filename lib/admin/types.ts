@@ -88,6 +88,8 @@ export type Order = {
   /** Forma cadastrada usada na venda, ex.: "Maquininha Stone · Crédito 3x". */
   paymentLabel?: string;
   paid: boolean;
+  /** Pago pelo site: nº do pagamento no Mercado Pago. */
+  mpPaymentId?: string;
   /** Estoque já foi baixado (acontece ao confirmar). */
   stockTaken: boolean;
   trackingCode?: string;

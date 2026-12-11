@@ -64,6 +64,7 @@ function toOrder(r: any): Order {
     paymentLabel: r.payment_label ?? undefined,
     payment: r.payment,
     paid: r.paid,
+    mpPaymentId: r.mp_payment_id ?? undefined,
     stockTaken: r.stock_taken,
     trackingCode: r.tracking_code ?? undefined,
     notes: r.notes ?? undefined,
@@ -224,6 +225,11 @@ export function useAdminError() {
 export function orderTotal(o: Pick<Order, "items" | "shipping" | "discount" | "surcharge">) {
   const total = o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shipping - o.discount + o.surcharge;
   return Math.round(total * 100) / 100; // evita 139,70000000000002
+}
+
+/** Cliente foi para o pagamento online e ainda não pagou (pode ter desistido). */
+export function isAwaitingPayment(o: Pick<Order, "status" | "payment" | "paid">) {
+  return o.status === "novo" && o.payment === "mercado-pago" && !o.paid;
 }
 
 function slugify(text: string) {

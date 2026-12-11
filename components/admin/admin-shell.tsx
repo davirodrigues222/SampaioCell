@@ -18,7 +18,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { reloadAdminData, useAdminData, useAdminError } from "@/lib/admin/store";
+import { isAwaitingPayment, reloadAdminData, useAdminData, useAdminError } from "@/lib/admin/store";
 import { useAdminUser } from "@/lib/admin/session";
 import { AdminLoading } from "./ui";
 
@@ -66,7 +66,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const newOrders = data.orders.filter((o) => o.status === "novo").length;
+  const newOrders = data.orders.filter((o) => o.status === "novo" && !isAwaitingPayment(o)).length;
   const badges: Record<string, number> = { "/admin/vendas": newOrders };
 
   return (
