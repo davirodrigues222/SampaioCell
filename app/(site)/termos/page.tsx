@@ -77,7 +77,7 @@ export default function TermsPage() {
             <li>Ao deixar um aparelho, você recebe o número da ordem de serviço (OS). Anotamos o defeito informado e os acessórios deixados junto (capinha, chip, carregador etc.).</li>
             <li>Depois da análise, informamos o orçamento. <strong>Nenhum conserto é feito sem a sua aprovação.</strong></li>
             <li>
-              Os serviços têm <strong>{store.repairWarrantyMonths} meses de garantia</strong>, que cobre o serviço feito e as peças trocadas. A garantia não cobre
+              Os serviços têm <strong>no mínimo 90 dias de garantia</strong>, contados da entrega (o prazo do seu está no comprovante da OS). Ela cobre o serviço feito e as peças trocadas. A garantia não cobre
               defeitos novos causados por queda, contato com líquidos, mau uso ou abertura do aparelho por outra pessoa.
             </li>
             <li>Recomendamos fazer backup dos seus dados e retirar o chip e o cartão de memória antes de deixar o aparelho.</li>

@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { formatDate, formatDateTime } from "@/lib/admin/format";
-import { serviceFlow, serviceStatus } from "@/lib/admin/labels";
+import { publicStatusText, serviceFlow, serviceStatus } from "@/lib/admin/labels";
 import type { ServiceStatus } from "@/lib/admin/types";
-import { store } from "@/lib/store-info";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { warrantyEnd } from "@/lib/warranty";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { FieldError } from "./field-error";
 import { useFieldErrors } from "./use-field-errors";
@@ -26,6 +26,8 @@ type LookupResult = {
   updated_at: string;
   delivered_at: string | null;
   price: number | null;
+  /** Vazio em OS antiga (3 meses). */
+  warranty_days: number | null;
 };
 
 type State =
@@ -145,12 +147,10 @@ function OsResult({ os }: { os: LookupResult }) {
       ? "border-emerald-500/40 bg-emerald-500/10"
       : os.status === "aguardando-aprovacao"
         ? "border-amber-500/40 bg-amber-500/10"
-        : os.status === "sem-conserto"
+        : os.status === "sem-conserto" || os.status === "cancelado"
           ? "border-red-500/40 bg-red-500/10"
           : "border-brand-blue/40 bg-brand-blue/10";
-  const warrantyEnd = os.delivered_at
-    ? new Date(new Date(os.delivered_at).setMonth(new Date(os.delivered_at).getMonth() + store.repairWarrantyMonths)).toISOString()
-    : null;
+  const warrantyUntil = os.delivered_at ? warrantyEnd(os.delivered_at, os.warranty_days) : null;
 
   return (
     <div className={`mt-6 rounded-2xl border p-5 text-sm ${tone}`}>
@@ -158,7 +158,7 @@ function OsResult({ os }: { os: LookupResult }) {
         OS nº <span className="tabular-nums">{os.number}</span> · {os.device}
       </p>
       <p className="mt-1 text-xl font-bold">{st.label}</p>
-      <p className="mt-1">{st.publicText}</p>
+      <p className="mt-1">{publicStatusText(os.status, os.warranty_days)}</p>
       {os.public_note && <p className="mt-3 rounded-xl bg-surface/70 p-3">{os.public_note}</p>}
       {os.price !== null && (
         <p className="mt-3">
@@ -181,7 +181,7 @@ function OsResult({ os }: { os: LookupResult }) {
 
       <p className="mt-3 text-xs text-muted">
         Aberta em {formatDate(os.created_at)} · atualizada em {formatDateTime(os.updated_at)}
-        {warrantyEnd && ` · garantia até ${formatDate(warrantyEnd)}`}
+        {warrantyUntil && ` · garantia até ${formatDate(warrantyUntil)}`}
       </p>
       {(os.status === "aguardando-aprovacao" || os.status === "pronto") && (
         <a
