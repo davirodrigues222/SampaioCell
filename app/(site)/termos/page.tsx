@@ -32,7 +32,7 @@ export default function TermsPage() {
         <LegalSection id="produtos" title="2. Produtos, preços e estoque">
           <ul>
             <li>Os preços estão em reais (R$) e podem mudar sem aviso. Vale o preço mostrado no momento do pedido.</li>
-            <li>O estoque é atualizado pela loja, mas pode acabar entre o pedido e a confirmação. Se isso acontecer, avisamos antes de cobrar qualquer valor.</li>
+            <li>O estoque é atualizado pela loja, mas pode acabar entre o pedido e a confirmação. Se isso acontecer, avisamos você e, se já tiver pago, devolvemos o valor integral.</li>
             <li>As fotos mostram o produto da forma mais fiel possível, mas cor e detalhes podem variar um pouco conforme a tela.</li>
             <li>Se houver um erro evidente de preço ou de descrição, entramos em contato antes de concluir a venda.</li>
           </ul>
@@ -40,8 +40,9 @@ export default function TermsPage() {
 
         <LegalSection id="pedidos" title="3. Como funcionam os pedidos pelo site">
           <ul>
-            <li>Ao finalizar a sacola, o pedido é registrado no nosso sistema e você é levado ao nosso WhatsApp com o resumo.</li>
-            <li><strong>O pedido só está confirmado depois que a loja responde</strong> e combina com você o pagamento e a entrega.</li>
+            <li>Ao finalizar a sacola, o pedido é registrado no nosso sistema e você escolhe entre pagar pelo site (quando disponível) ou combinar tudo pelo WhatsApp.</li>
+            <li>No <strong>pagamento pelo site</strong>, o pedido é confirmado quando o Mercado Pago aprova o pagamento. Depois, você envia a confirmação pelo WhatsApp para combinar a retirada ou a entrega.</li>
+            <li>No <strong>pedido pelo WhatsApp</strong>, ele só está confirmado depois que a loja responde e combina com você o pagamento e a entrega.</li>
             <li>Em Fortaleza e Região Metropolitana, você pode retirar na loja ou pedir um Uber Flash (ou serviço parecido) para buscar. O custo e a contratação desse transporte são por sua conta.</li>
             <li>Para outras cidades, o frete e o prazo são combinados pelo WhatsApp antes do pagamento.</li>
             <li>Podemos cancelar um pedido sem custo para você, por exemplo se o produto acabar. Se você já tiver pago, devolvemos o valor integral.</li>
@@ -50,7 +51,7 @@ export default function TermsPage() {
 
         <LegalSection id="pagamento" title="4. Pagamento">
           <p>
-            O pagamento é combinado com a loja (Pix, cartão ou dinheiro). <strong>Este site não recebe nem guarda dados de cartão.</strong> Pagamentos no cartão são processados pela operadora do cartão ou da maquininha, nunca por este site.
+            Você pode pagar pelo site, com Pix ou cartão, na página segura do <strong>Mercado Pago</strong> (quando disponível), ou combinar o pagamento com a loja (Pix, cartão ou dinheiro). <strong>Este site não recebe nem guarda dados de cartão.</strong> Pagamentos no cartão são processados pelo Mercado Pago ou pela operadora da maquininha, nunca por este site.
           </p>
         </LegalSection>
 

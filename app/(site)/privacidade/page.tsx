@@ -73,6 +73,7 @@ export default function PrivacyPage() {
           <p>Usamos alguns serviços de outras empresas para o site funcionar. Eles recebem só o necessário para prestar o serviço:</p>
           <ul>
             <li><strong>Supabase:</strong> banco de dados onde ficam os pedidos e as ordens de serviço.</li>
+            <li><strong>Mercado Pago:</strong> quando você paga pelo site, recebe os produtos, o valor e um código do pedido. Os dados que você digita na página de pagamento vão direto para ele, e nós recebemos as informações do pagamento (situação, valor e forma).</li>
             <li><strong>Vercel:</strong> hospedagem do site.</li>
             <li><strong>WhatsApp (Meta):</strong> quando você envia a mensagem do pedido ou fala com a gente por lá.</li>
             <li><strong>Google Maps:</strong> o mapa da loja (na página inicial, em Sobre e em Contato) é carregado do Google, que pode coletar dados de acesso conforme a política dele.</li>
@@ -117,7 +118,7 @@ export default function PrivacyPage() {
 
         <LegalSection id="mudancas" title="9. Mudanças nesta política">
           <p>
-            Se mudarmos a forma de tratar seus dados (por exemplo, ao ativar o pagamento online), esta página será atualizada e
+            Se mudarmos a forma de tratar seus dados, esta página será atualizada e
             a data no topo mudará. Veja também os nossos <Link href="/termos" className="font-semibold text-accent underline">Termos de uso</Link>.
           </p>
         </LegalSection>

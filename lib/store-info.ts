@@ -25,10 +25,10 @@ export const store = {
   /** Dados da empresa para os Termos e a Política de Privacidade (aparecem só se preenchidos). */
   legal: {
     razaoSocial: null as string | null, // a definir
-    cnpj: null as string | null, // a definir, ex.: "00.000.000/0001-00"
+    cnpj: "37.990.923/0001-48" as string | null,
   },
   /** Data da última revisão dos Termos de Uso e da Política de Privacidade. */
-  legalUpdatedAt: "9 de dezembro de 2026",
+  legalUpdatedAt: "10 de dezembro de 2026",
 
   google: {
     rating: 4.3,
