@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 import { refreshCatalog } from "@/app/admin/actions";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { shrinkImage } from "./image";
 import type {
   AdminData,
   AdminProduct,
@@ -15,6 +16,7 @@ import type {
   Order,
   OrderStatus,
   PaymentSetting,
+  RepairService,
   ServiceOrder,
   ServiceStatus,
   StockMove,
@@ -98,17 +100,53 @@ function toPaymentSetting(r: any): PaymentSetting {
   };
 }
 
+function toRepairService(r: any): RepairService {
+  return { id: r.id, name: r.name, price: Number(r.price), warrantyDays: r.warranty_days, active: r.active };
+}
+
 function toService(r: any): ServiceOrder {
   return {
     id: r.id,
     number: r.number,
     createdAt: r.created_at,
-    customer: { name: r.customer_name, phone: r.customer_phone },
-    device: { type: r.device_type, brand: r.device_brand, model: r.device_model },
+    openedOn: r.opened_on ?? undefined,
+    dueDate: r.due_date ?? undefined,
+    customer: { name: r.customer_name, phone: r.customer_phone, doc: r.customer_doc ?? undefined },
+    device: {
+      type: r.device_type,
+      brand: r.device_brand,
+      model: r.device_model,
+      imei: r.device_imei ?? undefined,
+      password: r.device_password ?? undefined,
+    },
     problem: r.problem,
+    diagnosis: r.diagnosis ?? undefined,
+    technicianId: r.technician_id ?? undefined,
     accessories: r.accessories ?? undefined,
+    warrantyType: r.warranty_type ?? undefined,
+    warrantyDays: r.warranty_days ?? undefined,
+    serviceId: r.service_id ?? undefined,
+    serviceName: r.service_name ?? undefined,
+    subtotal: num(r.subtotal),
+    discount: Number(r.discount ?? 0),
     price: num(r.price),
+    payments: (r.payments ?? []).map((p: any) => ({
+      methodId: p.methodId,
+      optionId: p.optionId,
+      label: p.label,
+      amount: Number(p.amount),
+      fee: Number(p.fee),
+      net: Number(p.net),
+    })),
     partsCost: num(r.parts_cost),
+    partsShipping: num(r.parts_shipping),
+    supplier: r.parts_supplier ?? undefined,
+    partType: r.part_type ?? undefined,
+    partAuthorized: !!r.part_authorized,
+    approval: r.approval ?? undefined,
+    approvedAt: r.approved_at ?? undefined,
+    checklist: r.checklist ?? {},
+    checklistNote: r.checklist_note ?? undefined,
     status: r.status,
     publicNote: r.public_note ?? undefined,
     internalNote: r.internal_note ?? undefined,
@@ -156,13 +194,15 @@ function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
 
 async function fetchAll(): Promise<AdminData> {
   const sb = supabaseBrowser();
-  const [products, moves, orders, services, finance, payments] = await Promise.all([
+  const [products, moves, orders, services, finance, payments, repairServices, staff] = await Promise.all([
     sb.from("products").select("*").order("name"),
     sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("orders").select("*, order_items(*), order_events(*)").order("created_at", { ascending: false }).limit(500),
     sb.from("service_orders").select("*, service_events(*)").order("created_at", { ascending: false }).limit(1000),
     sb.from("finance_entries").select("*").order("date", { ascending: false }).limit(5000),
     sb.from("payment_methods").select("*").order("created_at"),
+    sb.from("repair_services").select("*").order("name"),
+    sb.from("staff").select("id, name, role").order("name"),
   ]);
   return {
     products: check(products).map(toProduct),
@@ -171,6 +211,9 @@ async function fetchAll(): Promise<AdminData> {
     serviceOrders: check(services).map(toService),
     finance: check(finance).map(toFinance),
     paymentMethods: check(payments).map(toPaymentSetting),
+    // a tabela nasce na migração 0008: sem ela, o resto do painel continua funcionando
+    repairServices: repairServices.error?.code === "PGRST205" ? [] : check(repairServices).map(toRepairService),
+    staff: check(staff),
   };
 }
 
@@ -253,21 +296,41 @@ async function afterCatalogChange() {
   await Promise.all([reloadAdminData(), refreshCatalog().catch(() => undefined)]);
 }
 
-/** Diminui a foto no navegador antes de enviar (celular tira fotos de vários MB). */
-async function shrinkImage(file: File, max = 1200): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", 0.85));
-  if (!blob) throw new Error("Não foi possível preparar a foto.");
-  return blob;
-}
-
 /* ---------- Ações ---------- */
+
+/** Dados da Nova OS / edição, no formato que a função save_service_order do banco espera. */
+export type ServiceOrderInput = {
+  customerName: string;
+  customerPhone: string;
+  customerDoc: string;
+  deviceType: string;
+  deviceBrand: string;
+  deviceModel: string;
+  imei: string;
+  password: string;
+  openedOn: string | null;
+  dueDate: string | null;
+  problem: string;
+  diagnosis: string;
+  technicianId: string | null;
+  accessories: string;
+  /** Só na abertura; depois é editada na própria tela da OS. */
+  internalNote?: string;
+  warrantyType: string | null;
+  warrantyDays: number | null;
+  serviceId: string | null;
+  subtotal: number | null;
+  discount: number;
+  payments: { methodId: string; optionId: string; amount: number }[];
+  partsCost: number | null;
+  partsShipping: number | null;
+  supplier: string;
+  partType: string | null;
+  partAuthorized: boolean;
+  approval: string | null;
+  checklist: ServiceOrder["checklist"];
+  checklistNote: string;
+};
 
 export type ProductInput = Omit<AdminProduct, "id" | "slug" | "image"> & { id?: string };
 
@@ -363,42 +426,40 @@ export const adminActions = {
   },
 
   /* Ordens de serviço */
-  async createServiceOrder(input: Pick<ServiceOrder, "customer" | "device" | "problem" | "accessories" | "price" | "internalNote">) {
-    const created = check(
-      await supabaseBrowser()
-        .rpc("create_service_order", {
-          p_customer_name: input.customer.name,
-          p_customer_phone: input.customer.phone,
-          p_device_type: input.device.type,
-          p_device_brand: input.device.brand,
-          p_device_model: input.device.model,
-          p_problem: input.problem,
-          p_accessories: input.accessories ?? null,
-          p_price: input.price ?? null,
-          p_internal_note: input.internalNote ?? null,
-        }),
-    ) as { id: string; number: number };
+  /** Abre (sem id) ou edita uma OS. Os valores e as taxas são conferidos no banco. */
+  async saveServiceOrder(id: string | null, input: ServiceOrderInput) {
+    const saved = check(await supabaseBrowser().rpc("save_service_order", { p_id: id, p_data: input })) as { id: string; number: number };
     await reloadAdminData();
-    return created;
+    return saved;
   },
 
-  async updateServiceOrder(id: string, patch: Pick<ServiceOrder, "price" | "partsCost" | "publicNote" | "internalNote">) {
+  async updateServiceNotes(id: string, notes: Pick<ServiceOrder, "publicNote" | "internalNote">) {
     check(
       await supabaseBrowser()
         .from("service_orders")
-        .update({
-          price: patch.price ?? null,
-          parts_cost: patch.partsCost ?? null,
-          public_note: patch.publicNote ?? null,
-          internal_note: patch.internalNote ?? null,
-        })
+        .update({ public_note: notes.publicNote ?? null, internal_note: notes.internalNote ?? null })
         .eq("id", id),
     );
     await reloadAdminData();
   },
 
-  async setServiceStatus(id: string, status: ServiceStatus, note?: string) {
-    check(await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null }));
+  /** Ao entregar, `payments` é a forma de pagamento confirmada na hora. */
+  async setServiceStatus(id: string, status: ServiceStatus, note?: string, payments?: ServiceOrderInput["payments"]) {
+    check(
+      await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null, p_payments: payments ?? null }),
+    );
+    await reloadAdminData();
+  },
+
+  async saveRepairService(service: Omit<RepairService, "id"> & { id?: string }) {
+    const row = { name: service.name.trim(), price: service.price, warranty_days: service.warrantyDays, active: service.active };
+    const sb = supabaseBrowser();
+    check(service.id ? await sb.from("repair_services").update(row).eq("id", service.id) : await sb.from("repair_services").insert(row));
+    await reloadAdminData();
+  },
+
+  async deleteRepairService(id: string) {
+    check(await supabaseBrowser().from("repair_services").delete().eq("id", id));
     await reloadAdminData();
   },
 

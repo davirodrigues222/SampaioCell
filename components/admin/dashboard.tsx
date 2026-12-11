@@ -21,7 +21,7 @@ export function Dashboard() {
   const monthBalance = monthEntries.reduce((s, f) => s + (f.type === "entrada" ? f.amount : -f.amount), 0);
   const openOs = data.serviceOrders.filter((s) => openServiceStatuses.includes(s.status));
   const attentionOs = data.serviceOrders
-    .filter((s) => s.status === "pronto" || s.status === "aguardando-aprovacao" || s.status === "recebido")
+    .filter((s) => s.status === "pronto" || s.status === "aguardando-aprovacao" || s.status === "aguardando-peca" || s.status === "recebido")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const newOrders = data.orders.filter((o) => o.status === "novo" && !isAwaitingPayment(o));
   const lowStock = data.products.filter((p) => p.active && p.stock <= p.minStock).sort((a, b) => a.stock - b.stock);

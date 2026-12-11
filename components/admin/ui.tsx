@@ -184,3 +184,42 @@ export function AdminLoading() {
     </div>
   );
 }
+
+/** Botões de escolha única (o escolhido fica preenchido). */
+export function ChoiceGroup<T extends string>({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+  className = "",
+}: {
+  label: string;
+  hint?: string;
+  options: { value: T; label: string }[];
+  value: T | "";
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={className}>
+      <p aria-hidden><span className="text-sm font-semibold">{label}</span></p>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={o.value === value}
+            onClick={() => onChange(o.value)}
+            className={`pressable min-h-11 flex-auto rounded-xl border px-3 text-sm font-semibold disabled:opacity-50 ${
+              o.value === value ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}

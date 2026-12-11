@@ -301,3 +301,24 @@ textarea {
 [data-theme="dark"] .map-frame {
   filter: invert(90%) hue-rotate(180deg) grayscale(30%);
 }
+
+/* Comprovante da OS: invisível na tela; na impressão, só ele aparece */
+[data-print-sheet] {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body:has(> [data-print-sheet]) {
+    display: block;
+    background: #fff;
+  }
+  body:has(> [data-print-sheet]) > :not([data-print-sheet]) {
+    display: none !important;
+  }
+  [data-print-sheet] {
+    display: block;
+  }
+}

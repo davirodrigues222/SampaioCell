@@ -41,6 +41,30 @@ export function formatRelative(iso: string) {
   return formatDate(iso);
 }
 
+/** "2026-12-11" → "11/12/2026" (sem depender de fuso). */
+export const formatDay = (day: string) => day.split("-").reverse().join("/");
+
+/** Soma dias úteis (segunda a sexta) a um dia "2026-12-11". */
+export function addBusinessDays(day: string, count: number) {
+  const d = new Date(`${day}T12:00:00Z`);
+  for (let left = count; left > 0; ) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() % 6 !== 0) left--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/** "1.234,56" ou "1234.56" → 1234.56. Vazio → undefined; texto inválido → NaN. */
+export function parseMoney(text: string): number | undefined {
+  const t = text.trim();
+  if (!t) return undefined;
+  const plain = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : /^\d+\.\d{1,2}$/.test(t) ? t : t.replace(/\./g, "");
+  return /^\d+(\.\d+)?$/.test(plain) ? Math.round(Number(plain) * 100) / 100 : NaN;
+}
+
+/** 1234.5 → "1234,50", para preencher um campo. */
+export const moneyInput = (v?: number) => (v === undefined ? "" : v.toFixed(2).replace(".", ","));
+
 /** Mantém só os dígitos do telefone e monta o link do WhatsApp do cliente. */
 export function customerWhatsapp(phone: string, message?: string) {
   const digits = phone.replace(/\D/g, "");

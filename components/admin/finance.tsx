@@ -98,7 +98,10 @@ export function FinancePage() {
 }
 
 function EntryRow({ entry: f }: { entry: FinanceEntry }) {
-  const href = f.ref ? (f.ref.kind !== "os" ? `/admin/vendas/${f.ref.id}` : `/admin/os/${f.ref.id}`) : undefined;
+  const data = useAdminData();
+  // a taxa de cartão pode ser de uma venda ou de uma OS
+  const isOs = f.ref?.kind === "os" || data?.serviceOrders.some((s) => s.id === f.ref?.id);
+  const href = f.ref ? `/admin/${isOs ? "os" : "vendas"}/${f.ref.id}` : undefined;
   return (
     <li className="flex min-h-16 items-center gap-3 px-4 py-2 md:px-5">
       <span className="hidden w-14 shrink-0 text-sm whitespace-nowrap text-muted tabular-nums sm:block">{formatShortDate(f.date)}</span>

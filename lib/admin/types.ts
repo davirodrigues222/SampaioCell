@@ -112,24 +112,71 @@ export type ServiceStatus =
   | "recebido"
   | "em-analise"
   | "aguardando-aprovacao"
+  | "aguardando-peca"
   | "em-reparo"
   | "pronto"
   | "entregue"
-  | "sem-conserto";
+  | "sem-conserto"
+  | "cancelado";
+
+export type WarrantyType = "loja" | "legal";
+export type PartType = "sem-troca" | "original" | "compativel" | "usada";
+/** "aguardando" ou a forma como o cliente aprovou o orçamento. */
+export type Approval = "aguardando" | "presencial" | "whatsapp" | "telefone" | "email";
+export type CheckValue = "ok" | "defeito" | "obs" | "nao-testado";
+
+/** Pagamento da OS (cópia guardada nela; a taxa é calculada no banco). */
+export type ServicePayment = {
+  methodId: string;
+  optionId: string;
+  label: string;
+  amount: number;
+  fee: number;
+  net: number;
+};
+
+/** Serviço do catálogo da assistência (Configurações). */
+export type RepairService = { id: string; name: string; price: number; warrantyDays: number; active: boolean };
+
+export type StaffMember = { id: string; name: string; role: AdminRole };
 
 export type ServiceOrder = {
   id: string;
   number: number;
   createdAt: string;
-  customer: { name: string; phone: string };
-  device: { type: "celular" | "tablet"; brand: string; model: string };
+  /** Data de abertura escolhida ("2026-12-11"); vazia em OS antiga. */
+  openedOn?: string;
+  /** Previsão de entrega ("2026-12-11"). */
+  dueDate?: string;
+  customer: { name: string; phone: string; doc?: string };
+  device: { type: "celular" | "tablet"; brand: string; model: string; imei?: string; password?: string };
   problem: string;
+  /** Laudo do técnico (interno). */
+  diagnosis?: string;
+  technicianId?: string;
   /** O que o cliente deixou junto (capinha, chip, carregador…). */
   accessories?: string;
-  /** Valor do serviço combinado com o cliente. */
+  /** Garantia; vazia em OS antiga (3 meses). */
+  warrantyType?: WarrantyType;
+  warrantyDays?: number;
+  serviceId?: string;
+  serviceName?: string;
+  /** Valor antes do desconto; vazio em OS antiga. */
+  subtotal?: number;
+  discount: number;
+  /** Total que o cliente paga, já com desconto. */
   price?: number;
+  payments: ServicePayment[];
   /** Custo das peças. */
   partsCost?: number;
+  partsShipping?: number;
+  supplier?: string;
+  partType?: PartType;
+  partAuthorized: boolean;
+  approval?: Approval;
+  approvedAt?: string;
+  checklist: Record<string, CheckValue>;
+  checklistNote?: string;
   status: ServiceStatus;
   /** Observação que o cliente vê na consulta pública. */
   publicNote?: string;
@@ -161,4 +208,6 @@ export type AdminData = {
   serviceOrders: ServiceOrder[];
   finance: FinanceEntry[];
   paymentMethods: PaymentSetting[];
+  repairServices: RepairService[];
+  staff: StaffMember[];
 };

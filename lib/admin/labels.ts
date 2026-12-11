@@ -1,4 +1,5 @@
-import type { OrderChannel, OrderStatus, PaymentKind, PaymentMethod, ServiceStatus, StockReason } from "./types";
+import { warrantyLabel } from "@/lib/warranty";
+import type { Approval, CheckValue, OrderChannel, OrderStatus, PartType, PaymentKind, PaymentMethod, ServiceStatus, StockReason } from "./types";
 
 /** Tom visual do selo de status. */
 export type Tone = "neutral" | "info" | "warning" | "success" | "danger" | "brand";
@@ -51,27 +52,79 @@ export const serviceStatus: Record<ServiceStatus, { label: string; tone: Tone; p
     tone: "warning",
     publicText: "O orçamento está pronto. Fale com a gente para aprovar.",
   },
+  "aguardando-peca": { label: "Aguardando peça", tone: "warning", publicText: "Estamos esperando a peça chegar para fazer o conserto." },
   "em-reparo": { label: "Em reparo", tone: "info", publicText: "Seu aparelho está sendo consertado." },
   pronto: { label: "Pronto p/ retirar", tone: "success", publicText: "Pronto! Pode vir buscar na loja." },
-  entregue: { label: "Entregue", tone: "neutral", publicText: "Aparelho entregue. Garantia de 3 meses." },
+  entregue: { label: "Entregue", tone: "neutral", publicText: "Aparelho entregue." },
   "sem-conserto": {
     label: "Sem conserto",
     tone: "danger",
     publicText: "Infelizmente não foi possível consertar. Pode vir buscar.",
   },
+  cancelado: { label: "Cancelado", tone: "danger", publicText: "Esta ordem de serviço foi cancelada. Fale com a gente se tiver dúvida." },
 };
+
+/** Texto que o cliente vê, com o prazo de garantia da OS quando já foi entregue. */
+export function publicStatusText(status: ServiceStatus, warrantyDays?: number | null) {
+  const text = serviceStatus[status].publicText;
+  return status === "entregue" ? `${text} Garantia de ${warrantyLabel(warrantyDays)}.` : text;
+}
 
 /** Ordem do fluxo da OS (usada no seletor de status e na linha do tempo). */
 export const serviceFlow: ServiceStatus[] = [
   "recebido",
   "em-analise",
   "aguardando-aprovacao",
+  "aguardando-peca",
   "em-reparo",
   "pronto",
   "entregue",
 ];
 
-export const openServiceStatuses: ServiceStatus[] = ["recebido", "em-analise", "aguardando-aprovacao", "em-reparo", "pronto"];
+export const openServiceStatuses: ServiceStatus[] = ["recebido", "em-analise", "aguardando-aprovacao", "aguardando-peca", "em-reparo", "pronto"];
+
+/** Status que encerram a OS (a senha do aparelho é apagada). */
+export const closedServiceStatuses: ServiceStatus[] = ["entregue", "sem-conserto", "cancelado"];
+
+export const partType: Record<PartType, string> = {
+  "sem-troca": "Sem troca de peça",
+  original: "Original nova",
+  compativel: "Compatível nova",
+  usada: "Usada ou recondicionada",
+};
+
+export const approvalLabel: Record<Approval, string> = {
+  aguardando: "Aguardando aprovação",
+  presencial: "Presencial (assinatura)",
+  whatsapp: "WhatsApp",
+  telefone: "Telefone",
+  email: "E-mail",
+};
+
+/** Checklist de entrada do aparelho. */
+export const checklistItems: { id: string; label: string }[] = [
+  { id: "ligando", label: "Ligando" },
+  { id: "touch", label: "Touch screen" },
+  { id: "display", label: "Display" },
+  { id: "camera-traseira", label: "Câmera traseira" },
+  { id: "camera-frontal", label: "Câmera frontal" },
+  { id: "microfone", label: "Microfone" },
+  { id: "alto-falante", label: "Alto-falante" },
+  { id: "conector", label: "Conector de carga" },
+  { id: "bateria", label: "Bateria" },
+  { id: "wifi", label: "Wi-Fi" },
+  { id: "bluetooth", label: "Bluetooth" },
+  { id: "botoes", label: "Botões laterais" },
+  { id: "biometria", label: "Face ID / Biometria" },
+  { id: "carcaca", label: "Carcaça / Aros" },
+];
+
+export const checkValue: Record<CheckValue, { label: string; tone: Tone }> = {
+  ok: { label: "OK", tone: "success" },
+  defeito: { label: "Defeito", tone: "danger" },
+  obs: { label: "Com observação", tone: "warning" },
+  "nao-testado": { label: "Não testado", tone: "neutral" },
+};
 
 export const stockReason: Record<StockReason, string> = {
   compra: "Compra / reposição",

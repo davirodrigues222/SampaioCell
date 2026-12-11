@@ -2,16 +2,31 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRight, MessageCircle, Plus, Smartphone, Tablet, Wrench } from "lucide-react";
+import { ArrowRight, MessageCircle, Pencil, Plus, Smartphone, Tablet, Wrench } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { store } from "@/lib/store-info";
-import { customerWhatsapp, formatDate, formatDateTime, formatRelative } from "@/lib/admin/format";
-import { openServiceStatuses, serviceFlow, serviceStatus } from "@/lib/admin/labels";
+import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
+import { resolvePayments, type PayLine } from "@/lib/admin/fees";
+import { customerWhatsapp, formatDate, formatDateTime, formatDay, formatRelative } from "@/lib/admin/format";
+import {
+  approvalLabel,
+  checkValue,
+  checklistItems,
+  closedServiceStatuses,
+  openServiceStatuses,
+  partType,
+  publicStatusText,
+  serviceFlow,
+  serviceStatus,
+} from "@/lib/admin/labels";
+import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
 import { adminActions, useAdminData } from "@/lib/admin/store";
+import type { AdminData, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
-import type { ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
+import { PaymentLines } from "./payment-lines";
+import { Row, ServiceOrderNotFound } from "./service-order-form";
+import { PhotoGallery } from "./service-order-photos";
+import { PrintReceipt } from "./service-order-receipt";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertas" | ServiceStatus | "todas";
@@ -44,9 +59,12 @@ export function ServiceOrdersList() {
     { value: "abertas", label: "Em aberto", count: count("abertas") },
     { value: "recebido", label: "Recebidas", count: count("recebido") },
     { value: "aguardando-aprovacao", label: "Aguardando aprovação", count: count("aguardando-aprovacao") },
+    { value: "aguardando-peca", label: "Aguardando peça", count: count("aguardando-peca") },
     { value: "em-reparo", label: "Em reparo", count: count("em-reparo") },
     { value: "pronto", label: "Prontas", count: count("pronto") },
     { value: "entregue", label: "Entregues", count: count("entregue") },
+    { value: "sem-conserto", label: "Sem conserto", count: count("sem-conserto") },
+    { value: "cancelado", label: "Canceladas", count: count("cancelado") },
     { value: "todas", label: "Todas", count: count("todas") },
   ];
 
@@ -99,121 +117,19 @@ export function ServiceOrdersList() {
   );
 }
 
-/* ---------- Nova OS ---------- */
-
-const brands = ["Samsung", "Apple", "Motorola", "Xiaomi", "Realme", "LG", "Outra"];
-
-function parseMoney(value: FormDataEntryValue | null) {
-  const n = Number(String(value ?? "").replace(/\./g, "").replace(",", "."));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined;
-}
-
-export function NewServiceOrder() {
-  const router = useRouter();
-  const action = useAction();
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const get = (k: string) => String(f.get(k) ?? "").trim();
-    const phoneDigits = get("telefone").replace(/\D/g, "");
-    if (!get("nome") || phoneDigits.length < 10 || !get("modelo") || !get("problema")) {
-      action.setError("Preencha nome, telefone com DDD, modelo e problema.");
-      return;
-    }
-    let id = "";
-    const ok = await action.run(async () => {
-      const so = await adminActions.createServiceOrder({
-        customer: { name: get("nome"), phone: get("telefone") },
-        device: { type: get("tipo") === "tablet" ? "tablet" : "celular", brand: get("marca"), model: get("modelo") },
-        problem: get("problema"),
-        accessories: get("acessorios") || undefined,
-        price: parseMoney(f.get("valor")),
-        internalNote: get("obs") || undefined,
-      });
-      id = so.id;
-    });
-    if (ok) router.push(`/admin/os/${id}?criada=1`);
-  }
-  const error = action.error;
-
-  return (
-    <>
-      <PageTitle title="Nova ordem de serviço" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Card title="Cliente">
-          <div className="grid gap-4 p-4 sm:grid-cols-2 md:p-5">
-            <Field label="Nome">
-              <input name="nome" required autoComplete="off" className={inputClass} />
-            </Field>
-            <Field label="Telefone / WhatsApp" hint="Os 4 últimos dígitos servem para a consulta no site.">
-              <input name="telefone" type="tel" inputMode="tel" required placeholder="(85) 9 0000-0000" autoComplete="off" className={inputClass} />
-            </Field>
-          </div>
-        </Card>
-
-        <Card title="Aparelho">
-          <div className="grid gap-4 p-4 sm:grid-cols-3 md:p-5">
-            <Field label="Tipo">
-              <select name="tipo" className={inputClass} defaultValue="celular">
-                <option value="celular">Celular</option>
-                <option value="tablet">Tablet</option>
-              </select>
-            </Field>
-            <Field label="Marca">
-              <select name="marca" className={inputClass} defaultValue="Samsung">
-                {brands.map((b) => <option key={b}>{b}</option>)}
-              </select>
-            </Field>
-            <Field label="Modelo">
-              <input name="modelo" required placeholder="Ex.: Galaxy A15" autoComplete="off" className={inputClass} />
-            </Field>
-            <Field label="Problema relatado" className="sm:col-span-3">
-              <textarea name="problema" required placeholder="O que o cliente disse que está acontecendo" className={textareaClass} />
-            </Field>
-            <Field label="Acessórios deixados" hint="Capinha, chip, cartão de memória, carregador…" className="sm:col-span-2">
-              <input name="acessorios" autoComplete="off" className={inputClass} />
-            </Field>
-            <Field label="Valor combinado (R$)" hint="Pode deixar em branco e informar depois.">
-              <input name="valor" inputMode="decimal" placeholder="0,00" autoComplete="off" className={inputClass} />
-            </Field>
-            <Field label="Observações internas" hint="Não aparece para o cliente." className="sm:col-span-3">
-              <textarea name="obs" className={textareaClass} />
-            </Field>
-          </div>
-        </Card>
-
-        <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{error}</p>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Link href="/admin/os" className={btn.secondary}>Cancelar</Link>
-          <button type="submit" disabled={action.pending} className={btn.blue}>{action.pending ? "Abrindo…" : "Abrir OS"}</button>
-        </div>
-      </form>
-    </>
-  );
-}
-
 /* ---------- Detalhe ---------- */
 
-export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreated: boolean }) {
+export function ServiceOrderDetail({ id }: { id: string }) {
   const data = useAdminData();
   if (!data) return <AdminLoading />;
   const so = data.serviceOrders.find((s) => s.id === id);
-
-  if (!so) {
-    return (
-      <>
-        <PageTitle title="OS não encontrada" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
-        <Card><EmptyState icon={Wrench} title="Esta OS não existe" text="Confira o número ou volte para a lista de OS." /></Card>
-      </>
-    );
-  }
+  if (!so) return <ServiceOrderNotFound />;
 
   const st = serviceStatus[so.status];
   const idx = serviceFlow.indexOf(so.status);
   const next = idx >= 0 && idx < serviceFlow.length - 1 ? serviceFlow[idx + 1] : undefined;
   const first = so.customer.name.split(" ")[0];
-  const warrantyEnd = so.deliveredAt ? new Date(new Date(so.deliveredAt).setMonth(new Date(so.deliveredAt).getMonth() + store.repairWarrantyMonths)).toISOString() : undefined;
+  const technician = data.staff.find((s) => s.id === so.technicianId)?.name;
 
   const waMessage =
     so.status === "pronto"
@@ -227,28 +143,46 @@ export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreate
       <PageTitle
         title={`OS #${so.number}`}
         back={{ href: "/admin/os", label: "Ordens de serviço" }}
-        description={<>Aberta em {formatDateTime(so.createdAt)}</>}
+        description={
+          <>
+            Aberta em {so.openedOn ? formatDay(so.openedOn) : formatDateTime(so.createdAt)}
+            {so.dueDate && ` · previsão ${formatDay(so.dueDate)}`}
+          </>
+        }
         actions={<Badge tone={st.tone}>{st.label}</Badge>}
       />
 
-      {justCreated && (
-        <p role="status" className="mb-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
-          <strong>OS aberta!</strong> Passe para o cliente o número <strong className="tabular-nums">{so.number}</strong>. Com ele e os 4 últimos dígitos do telefone, o cliente acompanha o conserto pelo site.
-        </p>
-      )}
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Link href={`/admin/os/${so.id}/editar`} className={btn.secondary}>
+          <Pencil className="size-4" aria-hidden /> Editar OS
+        </Link>
+        <PrintReceipt so={so} />
+      </div>
 
-      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} />
+      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} data={data} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_20rem] [&>*]:min-w-0">
         <div className="space-y-4">
-          <Card title="Aparelho e problema">
+          <Card title="Aparelho e defeito">
             <dl className="grid gap-4 p-4 text-sm sm:grid-cols-2 md:p-5">
               <Info label="Aparelho" value={`${so.device.type === "tablet" ? "Tablet" : "Celular"} ${so.device.brand} ${so.device.model}`} />
+              <Info label="IMEI / nº de série" value={so.device.imei || "Não informado"} />
               <Info label="Acessórios deixados" value={so.accessories || "Nenhum"} />
-              <Info label="Problema relatado" value={so.problem} wide />
+              <Info label="Técnico responsável" value={technician ?? "Não definido"} />
+              {!closedServiceStatuses.includes(so.status) && <PasswordInfo password={so.device.password} />}
+              <Info label="Defeito relatado" value={so.problem} wide />
+              {so.diagnosis && <Info label="Diagnóstico / laudo (interno)" value={so.diagnosis} wide />}
             </dl>
           </Card>
-          <ServiceEditor key={so.id} so={so} />
+
+          <ValuesCard so={so} />
+
+          <Card title="Fotos do aparelho">
+            <PhotoGallery serviceOrderId={so.id} />
+          </Card>
+
+          <ChecklistSummary so={so} />
+          <NotesEditor key={so.id} so={so} />
         </div>
 
         <div className="space-y-4">
@@ -256,6 +190,7 @@ export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreate
             <div className="space-y-1 px-4 py-3 text-sm md:px-5">
               <p className="font-semibold">{so.customer.name}</p>
               <p className="text-muted">{so.customer.phone}</p>
+              {so.customer.doc && <p className="text-muted">CPF / CNPJ {so.customer.doc}</p>}
               <a href={customerWhatsapp(so.customer.phone, waMessage)} target="_blank" rel="noopener noreferrer" className={`${btn.secondary} mt-3 w-full`}>
                 <MessageCircle className="size-4" aria-hidden />
                 {so.status === "pronto" ? "Avisar que está pronto" : so.status === "aguardando-aprovacao" ? "Enviar orçamento" : "Chamar no WhatsApp"}
@@ -263,13 +198,19 @@ export function ServiceOrderDetail({ id, justCreated }: { id: string; justCreate
             </div>
           </Card>
 
-          {warrantyEnd && (
-            <Card title="Garantia">
-              <p className="px-4 py-3 text-sm md:px-5">
-                {store.repairWarrantyMonths} meses, até <strong>{formatDate(warrantyEnd)}</strong>.
-              </p>
-            </Card>
-          )}
+          <Card title="Garantia">
+            <p className="px-4 py-3 text-sm md:px-5">
+              {warrantyLabel(so.warrantyDays)}
+              {so.warrantyType === "legal" && " (garantia legal)"}
+              {so.deliveredAt ? (
+                <>
+                  , até <strong>{formatDate(warrantyEnd(so.deliveredAt, so.warrantyDays))}</strong>.
+                </>
+              ) : (
+                ", contados da entrega."
+              )}
+            </p>
+          </Card>
 
           <Card title="Linha do tempo">
             <ol className="space-y-3 px-4 py-4 text-sm md:px-5">
@@ -295,16 +236,133 @@ function Info({ label, value, wide }: { label: string; value: string; wide?: boo
   return (
     <div className={wide ? "sm:col-span-2" : ""}>
       <dt className="text-muted">{label}</dt>
-      <dd className="mt-0.5 font-medium">{value}</dd>
+      <dd className="mt-0.5 font-medium whitespace-pre-line">{value}</dd>
     </div>
   );
 }
 
-function StatusChanger({ so, next }: { so: ServiceOrder; next?: ServiceStatus }) {
+/** A senha só aparece quando alguém pede (o cliente pode estar olhando a tela). */
+function PasswordInfo({ password }: { password?: string }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div>
+      <dt className="text-muted">Senha de desbloqueio</dt>
+      <dd className="mt-0.5 flex items-center gap-2 font-medium">
+        {password ? (visible ? password : "••••••") : "Não informada"}
+        {password && (
+          <button type="button" onClick={() => setVisible((x) => !x)} className="text-sm font-semibold text-accent-2 hover:underline">
+            {visible ? "Esconder" : "Mostrar"}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function ValuesCard({ so }: { so: ServiceOrder }) {
+  const fees = so.payments.reduce((s, p) => s + p.fee, 0);
+  const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0);
+  const profit = (so.price ?? 0) - fees - costs;
+  return (
+    <Card title="Valores e orçamento">
+      <div className="divide-y divide-line text-sm [&>*]:p-4 md:[&>*]:px-5">
+        <dl className="space-y-2">
+          {so.serviceName && <Row label="Serviço" value={so.serviceName} />}
+          {so.discount > 0 && so.subtotal !== undefined && (
+            <>
+              <Row label="Preço do serviço" value={formatPrice(so.subtotal)} />
+              <Row label="Desconto" value={`− ${formatPrice(so.discount)}`} />
+            </>
+          )}
+          <Row label="Total ao cliente" value={so.price !== undefined ? formatPrice(so.price) : "Sem valor"} strong />
+          {so.payments.map((p, i) => (
+            <Row key={i} label={p.label} value={`${formatPrice(p.amount)}${p.fee ? ` (taxa ${formatPrice(p.fee)})` : ""}`} />
+          ))}
+        </dl>
+        {(so.partType || so.approval) && (
+          <dl className="space-y-2">
+            {so.partType && <Row label="Peça" value={`${partType[so.partType]}${so.partAuthorized ? " (autorizada pelo cliente)" : ""}`} />}
+            {so.approval && (
+              <Row
+                label="Orçamento"
+                value={so.approval === "aguardando" ? approvalLabel.aguardando : `Aprovado: ${approvalLabel[so.approval]}${so.approvedAt ? `, ${formatDateTime(so.approvedAt)}` : ""}`}
+              />
+            )}
+          </dl>
+        )}
+        <dl className="space-y-2">
+          <Row label="Custo da peça (interno)" value={formatPrice(so.partsCost ?? 0)} />
+          {so.partsShipping !== undefined && <Row label="Frete da peça (interno)" value={formatPrice(so.partsShipping)} />}
+          {so.supplier && <Row label="Fornecedor (interno)" value={so.supplier} />}
+          {so.price !== undefined && <Row label="Lucro estimado" value={formatPrice(profit)} strong danger={profit < 0} />}
+        </dl>
+      </div>
+    </Card>
+  );
+}
+
+function ChecklistSummary({ so }: { so: ServiceOrder }) {
+  const filled = Object.keys(so.checklist).length > 0;
+  const notOk = checklistItems.filter((c) => so.checklist[c.id] !== "ok");
+  return (
+    <Card title="Checklist de entrada">
+      <div className="space-y-3 p-4 text-sm md:px-5">
+        {!filled ? (
+          <p className="text-muted">Não preenchido.</p>
+        ) : notOk.length === 0 ? (
+          <p>Todos os {checklistItems.length} itens OK.</p>
+        ) : (
+          <>
+            <ul className="space-y-2">
+              {notOk.map((c) => {
+                const value = checkValue[so.checklist[c.id] ?? "nao-testado"];
+                return (
+                  <li key={c.id} className="flex items-center justify-between gap-3">
+                    <span className="font-medium">{c.label}</span>
+                    <Badge tone={value.tone}>{value.label}</Badge>
+                  </li>
+                );
+              })}
+            </ul>
+            {notOk.length < checklistItems.length && <p className="text-muted">Os outros {checklistItems.length - notOk.length} itens estão OK.</p>}
+          </>
+        )}
+        {so.checklistNote && <p>Observações: {so.checklistNote}</p>}
+      </div>
+    </Card>
+  );
+}
+
+/** Status em que o serviço só deveria estar com o orçamento aprovado. */
+const needsApproval: ServiceStatus[] = ["aguardando-peca", "em-reparo", "pronto", "entregue"];
+
+function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceStatus; data: AdminData }) {
   const [choice, setChoice] = useState<ServiceStatus>(next ?? so.status);
   const [note, setNote] = useState("");
+  const [payments, setPayments] = useState<PayLine[]>(() => paymentLinesOf(so));
   const action = useAction();
   const needsPrice = choice === "entregue" && !so.price;
+  // entregar lança o valor no caixa: antes, confirma como o cliente pagou
+  const paying = choice === "entregue" && so.status !== "entregue" && so.price !== undefined && !isInCash(so, data);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    let confirmed: { methodId: string; optionId: string; amount: number }[] | undefined;
+    if (paying) {
+      const pay = resolvePayments(payments, data.paymentMethods, so.price!);
+      if (pay.error) return action.setError(pay.error);
+      if (!pay.items.length) return action.setError("Confirme a forma de pagamento.");
+      confirmed = pay.items.map(({ methodId, optionId, amount }) => ({ methodId, optionId, amount }));
+    }
+    if (
+      so.approval === "aguardando" &&
+      needsApproval.includes(choice) &&
+      !confirm(`O orçamento desta OS ainda não foi aprovado pelo cliente. Mudar para "${serviceStatus[choice].label}" mesmo assim?`)
+    ) {
+      return;
+    }
+    void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed));
+  };
 
   return (
     <Card>
@@ -321,16 +379,10 @@ function StatusChanger({ so, next }: { so: ServiceOrder; next?: ServiceStatus })
           })}
         </ol>
 
-        <form
-          className="grid gap-3 sm:grid-cols-[14rem_1fr_auto] sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined));
-          }}
-        >
+        <form className="grid gap-3 sm:grid-cols-[14rem_1fr_auto] sm:items-end" onSubmit={submit}>
           <Field label="Mudar status para">
-            <select value={choice} onChange={(e) => setChoice(e.target.value as ServiceStatus)} className={inputClass}>
-              {[...serviceFlow, "sem-conserto" as const].map((s) => (
+            <select id="os-status" value={choice} onChange={(e) => setChoice(e.target.value as ServiceStatus)} className={inputClass}>
+              {[...serviceFlow, "sem-conserto" as const, "cancelado" as const].map((s) => (
                 <option key={s} value={s}>{serviceStatus[s].label}</option>
               ))}
             </select>
@@ -341,35 +393,38 @@ function StatusChanger({ so, next }: { so: ServiceOrder; next?: ServiceStatus })
           <button type="submit" disabled={choice === so.status || action.pending} className={btn.primary}>
             <ArrowRight className="size-4" aria-hidden /> {action.pending ? "Salvando…" : "Atualizar"}
           </button>
+          {paying && (
+            <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
+              <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(so.price!)}?</p>
+              <PaymentLines lines={payments} onChange={setPayments} methods={data.paymentMethods} total={so.price!} />
+            </div>
+          )}
         </form>
         {action.error && <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
         <p className="mt-2 text-xs text-muted">
           {needsPrice
-            ? "Atenção: esta OS está sem valor. Informe o valor abaixo para ela entrar no caixa ao ser entregue."
-            : `O cliente verá: “${serviceStatus[choice].publicText}”`}
+            ? "Atenção: esta OS está sem valor. Informe o valor em Editar OS para ela entrar no caixa ao ser entregue."
+            : `O cliente verá: “${publicStatusText(choice, so.warrantyDays)}”`}
         </p>
       </div>
     </Card>
   );
 }
 
-function ServiceEditor({ so }: { so: ServiceOrder }) {
+function NotesEditor({ so }: { so: ServiceOrder }) {
   const [saved, setSaved] = useState(false);
   const action = useAction();
-  const money = (v?: number) => (v ? v.toFixed(2).replace(".", ",") : "");
 
   return (
-    <Card title="Valores e anotações">
+    <Card title="Recado e anotações">
       <form
-        className="grid gap-4 p-4 sm:grid-cols-2 md:p-5"
+        className="grid gap-4 p-4 md:p-5"
         onChange={() => setSaved(false)}
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           const ok = await action.run(() =>
-            adminActions.updateServiceOrder(so.id, {
-              price: parseMoney(f.get("valor")),
-              partsCost: parseMoney(f.get("custo")),
+            adminActions.updateServiceNotes(so.id, {
               publicNote: String(f.get("publica") ?? "").trim() || undefined,
               internalNote: String(f.get("interna") ?? "").trim() || undefined,
             }),
@@ -377,30 +432,19 @@ function ServiceEditor({ so }: { so: ServiceOrder }) {
           setSaved(ok);
         }}
       >
-        <Field label="Valor do serviço (R$)">
-          <input name="valor" inputMode="decimal" defaultValue={money(so.price)} placeholder="0,00" className={inputClass} />
-        </Field>
-        <Field label="Custo das peças (R$)" hint="Só para o controle da loja.">
-          <input name="custo" inputMode="decimal" defaultValue={money(so.partsCost)} placeholder="0,00" className={inputClass} />
-        </Field>
-        <Field label="Recado para o cliente" hint="Aparece na consulta de OS do site." className="sm:col-span-2">
+        <Field label="Recado para o cliente" hint="Aparece na consulta de OS do site.">
           <textarea name="publica" defaultValue={so.publicNote} className={textareaClass} />
         </Field>
-        <Field label="Anotações internas" hint="Só a equipe vê." className="sm:col-span-2">
+        <Field label="Anotações internas" hint="Só a equipe vê.">
           <textarea name="interna" defaultValue={so.internalNote} className={textareaClass} />
         </Field>
-        <div className="flex items-center gap-3 sm:col-span-2">
+        <div className="flex items-center gap-3">
           <button type="submit" disabled={action.pending} className={btn.secondary}>
             {action.pending ? "Salvando…" : "Salvar"}
           </button>
           <span role="status" className={`text-sm ${action.error ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
             {action.error || (saved ? "Salvo!" : "")}
           </span>
-          {so.price && so.partsCost ? (
-            <span className="ml-auto text-sm text-muted">
-              Lucro estimado: <strong className="text-text tabular-nums">{formatPrice(so.price - so.partsCost)}</strong>
-            </span>
-          ) : null}
         </div>
       </form>
     </Card>
