@@ -37,7 +37,9 @@ export default function PrivacyPage() {
               <strong>Ao fazer um pedido pelo site:</strong> nome, número de WhatsApp, cidade (para envios), os produtos escolhidos e o valor.
             </li>
             <li>
-              <strong>Ao deixar um aparelho na assistência:</strong> nome, telefone, marca e modelo do aparelho, o defeito informado e os acessórios deixados junto.
+              <strong>Ao deixar um aparelho na assistência:</strong> nome, telefone, marca e modelo do aparelho, o defeito informado, os acessórios deixados junto, o
+              orçamento e a forma de pagamento. Se você quiser informar, também anotamos o CPF ou CNPJ, o IMEI ou número de série e a senha de desbloqueio. Registramos
+              ainda o estado do aparelho na entrada, com um checklist (tela, câmeras, bateria etc.) e fotos.
             </li>
             <li>
               <strong>Ao conversar pelo WhatsApp:</strong> as mensagens e o número que você usa para falar com a gente.
@@ -47,7 +49,8 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
-            <strong>Não pedimos CPF, endereço completo nem dados de cartão pelo site.</strong> Se um envio precisar do endereço, ele é combinado pelo WhatsApp.
+            <strong>Pelo site, não pedimos CPF, endereço completo nem dados de cartão.</strong> Se um envio precisar do endereço, ele é combinado pelo WhatsApp. Na
+            assistência, o CPF é opcional e serve só para identificar você no comprovante da ordem de serviço.
           </p>
         </LegalSection>
 
@@ -62,6 +65,8 @@ export default function PrivacyPage() {
         <LegalSection id="uso" title="4. Para que usamos os dados">
           <ul>
             <li><strong>Atender o seu pedido ou conserto:</strong> confirmar, separar, entregar, consertar e dar garantia. É a execução do que você contratou (LGPD, art. 7º, V).</li>
+            <li><strong>Senha do aparelho:</strong> usada só para testar o aparelho antes e depois do conserto. Ela não é impressa no comprovante.</li>
+            <li><strong>Checklist e fotos de entrada:</strong> mostram como o aparelho chegou, o que protege você e a loja em caso de dúvida e na garantia.</li>
             <li><strong>Falar com você</strong> sobre o pedido, o orçamento ou o andamento do conserto, pelo WhatsApp.</li>
             <li><strong>Cumprir obrigações legais</strong>, como registros de vendas exigidos pela legislação fiscal e de defesa do consumidor (art. 7º, II).</li>
             <li><strong>Manter o site seguro</strong>, prevenindo fraudes e acessos indevidos (legítimo interesse, art. 7º, IX).</li>
@@ -72,7 +77,7 @@ export default function PrivacyPage() {
         <LegalSection id="compartilhamento" title="5. Com quem os dados são compartilhados">
           <p>Usamos alguns serviços de outras empresas para o site funcionar. Eles recebem só o necessário para prestar o serviço:</p>
           <ul>
-            <li><strong>Supabase:</strong> banco de dados onde ficam os pedidos e as ordens de serviço.</li>
+            <li><strong>Supabase:</strong> banco de dados onde ficam os pedidos, as ordens de serviço e as fotos dos aparelhos.</li>
             <li><strong>Mercado Pago:</strong> quando você paga pelo site, recebe os produtos, o valor e um código do pedido. Os dados que você digita na página de pagamento vão direto para ele, e nós recebemos as informações do pagamento (situação, valor e forma).</li>
             <li><strong>Vercel:</strong> hospedagem do site.</li>
             <li><strong>WhatsApp (Meta):</strong> quando você envia a mensagem do pedido ou fala com a gente por lá.</li>
@@ -88,6 +93,8 @@ export default function PrivacyPage() {
         <LegalSection id="guarda" title="6. Por quanto tempo guardamos">
           <ul>
             <li>Pedidos e ordens de serviço ficam guardados pelo tempo necessário para a garantia e pelo prazo exigido pela legislação fiscal e de defesa do consumidor (em geral, até 5 anos).</li>
+            <li>A <strong>senha do aparelho é apagada</strong> do sistema assim que a ordem de serviço é encerrada (aparelho entregue, sem conserto ou cancelado).</li>
+            <li>As fotos do aparelho ficam guardadas junto com a ordem de serviço, pelo mesmo prazo.</li>
             <li>Depois disso, os dados são apagados ou anonimizados (sem como identificar você).</li>
           </ul>
         </LegalSection>
@@ -95,8 +102,9 @@ export default function PrivacyPage() {
         <LegalSection id="seguranca" title="7. Segurança">
           <p>
             O acesso aos pedidos e às ordens de serviço é restrito à equipe da loja, com login e senha, e a conexão com o site é
-            criptografada. A consulta pública de conserto mostra só o aparelho, o andamento, os recados da loja e o valor do orçamento, e exige o número da OS
-            e os 4 últimos dígitos do telefone cadastrado.
+            criptografada. As fotos dos aparelhos ficam em um armazenamento privado, que só a equipe acessa. A consulta pública de conserto mostra só o aparelho, o
+            andamento, os recados da loja, o valor do orçamento e o prazo de garantia, e exige o número da OS e os 4 últimos dígitos do telefone cadastrado. Ela
+            nunca mostra seu nome, telefone, CPF, IMEI, senha ou fotos.
           </p>
         </LegalSection>
 

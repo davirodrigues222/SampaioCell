@@ -28,7 +28,7 @@ export const store = {
     cnpj: "37.990.923/0001-48" as string | null,
   },
   /** Data da última revisão dos Termos de Uso e da Política de Privacidade. */
-  legalUpdatedAt: "10 de dezembro de 2026",
+  legalUpdatedAt: "11 de dezembro de 2026",
 
   google: {
     rating: 4.3,
