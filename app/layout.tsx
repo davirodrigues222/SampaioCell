@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Inter } from "next/font/google";
+import { SITE_URL } from "@/lib/site-url";
 import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
@@ -7,6 +8,7 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], style: ["normal", "italic"] });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "Sampaio Cell | Acessórios e Assistência Técnica em Fortaleza",
     template: "%s | Sampaio Cell",
