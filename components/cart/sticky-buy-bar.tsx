@@ -51,7 +51,7 @@ type Props = {
 /** Barra de compra da página de produto: aparece quando o botão principal não está visível. */
 export function StickyBuyBar({ product, targetId }: Props) {
   const visible = useOffscreen(targetId);
-  const { buyNow, busy } = useBuyNow(product);
+  const buyNow = useBuyNow(product);
   const soldOut = product.stock <= 0;
   return (
     <StickyBar visible={visible}>
@@ -64,7 +64,7 @@ export function StickyBuyBar({ product, targetId }: Props) {
         <button
           type="button"
           onClick={() => buyNow(1)}
-          disabled={soldOut || busy}
+          disabled={soldOut}
           className="pressable inline-flex h-12 items-center justify-center gap-2 rounded-full bg-brand-orange px-5 font-semibold whitespace-nowrap text-black active:bg-brand-orange-strong disabled:bg-line disabled:text-muted"
         >
           <Zap className="size-5 shrink-0" aria-hidden />

@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { CreditCard, MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
-import { ONLINE_PAYMENT_ENABLED, startOnlineCheckout } from "@/lib/checkout";
+import { startOnlineCheckout } from "@/app/(site)/sacola/actions";
 import { formatPrice } from "@/lib/format";
 import { store } from "@/lib/store-info";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -45,7 +45,7 @@ const stepButton =
 /** Erros de validação que vêm do banco e o cliente consegue corrigir. */
 const fixableErrors = ["informe seu nome", "telefone inválido", "nenhum produto disponível"];
 
-export function CartView() {
+export function CartView({ onlinePayment }: { onlinePayment: boolean }) {
   const items = useCart();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -76,27 +76,43 @@ export function CartView() {
   }
 
   const total = cartTotal(items);
+  // fora de Fortaleza o frete ainda é combinado antes: o pagamento online fica só para a região
+  const canPayOnline = onlinePayment && delivery === "local";
   const count = cartCount(items);
 
-  /** Grava o pedido no painel da loja e abre o WhatsApp com o número dele. */
-  /** Pagamento online da sacola inteira (aparece só quando ONLINE_PAYMENT_ENABLED = true; ver lib/checkout.ts). */
-  async function payOnline() {
-    setSending(true);
-    try {
-      window.location.href = await startOnlineCheckout(items.map((i) => ({ productId: i.id, quantity: i.quantity })));
-    } catch {
-      setSending(false);
-      setError("Não foi possível abrir o pagamento agora. Tente de novo ou finalize pelo WhatsApp.");
-    }
+  /** Confere nome e telefone; se faltar, avisa e leva o cliente até o formulário. */
+  function contactOk() {
+    if (name.trim().length >= 2 && phone.replace(/\D/g, "").length >= 10) return true;
+    setError("Informe seu nome e WhatsApp com DDD para a loja confirmar o pedido.");
+    document.getElementById("finalizar")?.scrollIntoView({ block: "center" });
+    return false;
   }
 
-  async function finalize() {
-    if (sending) return;
-    if (name.trim().length < 2 || phone.replace(/\D/g, "").length < 10) {
-      setError("Informe seu nome e WhatsApp com DDD para a loja confirmar o pedido.");
-      document.getElementById("finalizar")?.scrollIntoView({ block: "center" });
-      return;
+  /** Grava o pedido e abre a página de pagamento do Mercado Pago. A sacola só esvazia depois de pago. */
+  async function payOnline() {
+    if (sending || !contactOk()) return;
+    setSending(true);
+    setError("");
+    try {
+      const result = await startOnlineCheckout({
+        name: name.trim(),
+        phone: phone.trim(),
+        items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
+      });
+      if ("url" in result) {
+        window.location.href = result.url;
+        return;
+      }
+      setError(result.error);
+    } catch {
+      setError("Não foi possível abrir o pagamento agora. Tente de novo ou finalize pelo WhatsApp.");
     }
+    setSending(false);
+  }
+
+  /** Grava o pedido no painel da loja e abre o WhatsApp com o número dele. */
+  async function finalize() {
+    if (sending || !contactOk()) return;
     setSending(true);
     setError("");
     const { data, error: rpcError } = await supabaseBrowser().rpc("create_site_order", {
@@ -201,7 +217,7 @@ export function CartView() {
             onChange={() => setDelivery("nacional")}
             icon={<Truck className="size-5 text-accent-2" aria-hidden />}
             title="Outras cidades e estados"
-            text="Pagamento online e frete calculado — em breve."
+            text="Frete e pagamento combinados pelo WhatsApp."
           />
         </fieldset>
 
@@ -250,31 +266,33 @@ export function CartView() {
             {error}
           </p>
         )}
-        {ONLINE_PAYMENT_ENABLED && (
+        {canPayOnline && (
           <button
+            id="finalizar"
             type="button"
             onClick={payOnline}
             disabled={sending}
             className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-brand-orange font-semibold text-black hover:bg-brand-orange-strong disabled:opacity-70"
           >
             <CreditCard className="size-5" aria-hidden />
-            Pagar online
+            {sending ? "Aguarde…" : "Pagar agora (Pix ou cartão)"}
           </button>
         )}
         <button
-          id="finalizar"
+          id={canPayOnline ? undefined : "finalizar"}
           type="button"
           onClick={finalize}
           disabled={sending}
           className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#25D366] font-semibold text-black hover:brightness-110 active:brightness-95 disabled:opacity-70"
         >
           <WhatsAppIcon className="size-5" />
-          {sending ? "Enviando pedido…" : "Finalizar pedido no WhatsApp"}
+          {sending ? "Aguarde…" : canPayOnline ? "Combinar pelo WhatsApp" : "Finalizar pedido no WhatsApp"}
         </button>
         <p className="text-xs leading-relaxed text-muted">
-          Você será direcionado ao WhatsApp da loja com o resumo do pedido para combinar pagamento (Pix, cartão
-          ou dinheiro) e retirada.
-          {delivery === "nacional" && " Para envios, calculamos o frete e combinamos tudo por lá enquanto o pagamento online não fica pronto."}
+          {canPayOnline
+            ? "O pagamento é feito com segurança no Mercado Pago. Depois de pagar, você envia a confirmação para o WhatsApp da loja e combina a retirada ou a entrega (o transporte não está incluído)."
+            : "Você será direcionado ao WhatsApp da loja com o resumo do pedido para combinar pagamento (Pix, cartão ou dinheiro) e retirada."}
+          {delivery === "nacional" && " Para envios, calculamos o frete e combinamos tudo por lá."}
         </p>
         <p className="text-xs leading-relaxed text-muted">
           Ao finalizar, você concorda com os{" "}
@@ -293,13 +311,13 @@ export function CartView() {
         </div>
         <button
           type="button"
-          onClick={finalize}
+          onClick={canPayOnline ? payOnline : finalize}
           disabled={sending}
           tabIndex={finalizeOffscreen ? undefined : -1}
-          className="pressable flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 font-semibold text-black active:brightness-95 disabled:opacity-70"
+          className={`pressable flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-4 font-semibold text-black active:brightness-95 disabled:opacity-70 ${canPayOnline ? "bg-brand-orange" : "bg-[#25D366]"}`}
         >
-          <WhatsAppIcon className="size-5 shrink-0" />
-          {sending ? "Enviando…" : "Finalizar"}
+          {canPayOnline ? <CreditCard className="size-5 shrink-0" aria-hidden /> : <WhatsAppIcon className="size-5 shrink-0" />}
+          {sending ? "Aguarde…" : canPayOnline ? "Pagar agora" : "Finalizar"}
         </button>
       </StickyBar>
     </div>

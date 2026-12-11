@@ -124,7 +124,7 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
             </li>
             <li className="flex gap-3">
               <CreditCard className="size-5 shrink-0 text-accent" aria-hidden />
-              <span className="text-muted">Pagamento na loja: Pix, cartão de crédito/débito ou dinheiro.</span>
+              <span className="text-muted">Pix, cartão de crédito/débito ou dinheiro.</span>
             </li>
           </ul>
         </div>

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Minus, Plus, ShoppingBag, Zap } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { ONLINE_PAYMENT_ENABLED, startOnlineCheckout } from "@/lib/checkout";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "../icons";
 import { cart } from "./cart-store";
@@ -16,35 +15,20 @@ const primary = `${pill} bg-brand-orange text-black hover:bg-brand-orange-strong
 const secondary = `${pill} border border-line bg-card hover:bg-text/5 active:bg-text/10 disabled:opacity-50`;
 const whatsapp = `${pill} border border-[#1fa855]/60 text-[#15803d] hover:bg-[#25D366]/10 active:bg-[#25D366]/15 dark:border-[#25D366]/60 dark:text-[#25D366]`;
 
-/**
- * "Comprar agora": paga online direto (quando o pagamento estiver ligado).
- * Enquanto não estiver, coloca na sacola e leva para finalizar por lá.
- */
+/** "Comprar agora": coloca na sacola e vai direto para ela, onde o cliente paga ou combina pelo WhatsApp. */
 export function useBuyNow(product: Product) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  async function buyNow(quantity: number) {
-    if (!ONLINE_PAYMENT_ENABLED) {
-      cart.add({ id: product.id, slug: product.slug, name: product.name, price: product.price, maxQuantity: product.stock }, quantity);
-      router.push("/sacola");
-      return;
-    }
-    setBusy(true);
-    try {
-      window.location.href = await startOnlineCheckout([{ productId: product.id, quantity }]);
-    } catch {
-      setBusy(false);
-      alert("Não foi possível abrir o pagamento agora. Tente de novo ou finalize pelo WhatsApp.");
-    }
-  }
-  return { buyNow, busy };
+  return function buyNow(quantity: number) {
+    cart.add({ id: product.id, slug: product.slug, name: product.name, price: product.price, maxQuantity: product.stock }, quantity);
+    router.push("/sacola");
+  };
 }
 
 /** Bloco de compra da página do produto: quantidade + comprar agora, sacola e WhatsApp. */
 export function ProductBuyBox({ product }: { product: Product }) {
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
-  const { buyNow, busy } = useBuyNow(product);
+  const buyNow = useBuyNow(product);
   const soldOut = product.stock <= 0;
 
   function addToCart() {
@@ -83,9 +67,9 @@ export function ProductBuyBox({ product }: { product: Product }) {
             <Plus className="size-4" />
           </button>
         </div>
-        <button type="button" onClick={() => buyNow(qty)} disabled={soldOut || busy} className={`${primary} w-full sm:w-auto sm:flex-1`}>
+        <button type="button" onClick={() => buyNow(qty)} disabled={soldOut} className={`${primary} w-full sm:w-auto sm:flex-1`}>
           <Zap className="size-5" aria-hidden />
-          {soldOut ? "Esgotado" : busy ? "Abrindo pagamento…" : "Comprar agora"}
+          {soldOut ? "Esgotado" : "Comprar agora"}
         </button>
       </div>
 
