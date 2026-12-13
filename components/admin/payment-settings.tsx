@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Banknote, CreditCard, Pencil, Plus, QrCode, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
+import { machineAccounts } from "@/app/admin/maquininha/actions";
 import { describeFee } from "@/lib/admin/fees";
 import { paymentKind } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
@@ -87,6 +88,9 @@ function cardTemplate(current: Row[]): Row[] {
 function PaymentEditor({ method, onClose }: { method: PaymentSetting | null; onClose: () => void }) {
   const [name, setName] = useState(method?.name ?? "");
   const [kind, setKind] = useState<PaymentKind>(method?.kind ?? "cartao");
+  const [mpAccount, setMpAccount] = useState(method?.mpAccount ?? "");
+  // contas do Mercado Pago com token no servidor (vazio = não há conferência configurada)
+  const [accounts, setAccounts] = useState<string[]>([]);
   const [rows, setRows] = useState<Row[]>(() =>
     method
       ? method.options.map((o) => ({ id: o.id, label: o.label, percent: toText(o.percent), fixed: toText(o.fixed) }))
@@ -94,6 +98,16 @@ function PaymentEditor({ method, onClose }: { method: PaymentSetting | null; onC
   );
   const action = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    machineAccounts()
+      .then((list) => alive && setAccounts(list))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -121,7 +135,7 @@ function PaymentEditor({ method, onClose }: { method: PaymentSetting | null; onC
     const options = rows.map((r) => ({ id: r.id, label: r.label.trim(), percent: parseNum(r.percent), fixed: parseNum(r.fixed) }));
     const bad = options.find((o) => !Number.isFinite(o.percent) || o.percent < 0 || o.percent >= 100 || !Number.isFinite(o.fixed) || o.fixed < 0);
     if (bad) return action.setError(`Taxa inválida em "${bad.label}". Use só números, ex.: 3,15.`);
-    const ok = await action.run(() => adminActions.savePaymentMethod({ id: method?.id, name, kind, options }));
+    const ok = await action.run(() => adminActions.savePaymentMethod({ id: method?.id, name, kind, options, mpAccount: accounts.length ? mpAccount : undefined }));
     if (ok) onClose();
   };
 
@@ -169,6 +183,17 @@ function PaymentEditor({ method, onClose }: { method: PaymentSetting | null; onC
           <Field label="Nome" hint="É o que aparece na hora da venda.">
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "cartao" ? "Ex.: Maquininha Stone" : "Ex.: Pix"} autoComplete="off" className={inputClass} />
           </Field>
+
+          {kind === "cartao" && accounts.length > 0 && (
+            <Field label="Conta do Mercado Pago" hint="Para conferir as vendas desta maquininha com o que caiu na conta.">
+              <select value={mpAccount} onChange={(e) => setMpAccount(e.target.value)} className={inputClass}>
+                <option value="">Não conferir (outra operadora)</option>
+                {[...new Set([...accounts, ...(mpAccount ? [mpAccount] : [])])].map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </Field>
+          )}
 
           <div>
             <p className="text-sm font-semibold">Taxas</p>

@@ -295,7 +295,10 @@ export function OrderDetail({ id }: { id: string }) {
               {order.fee > 0 && (
                 <dl className="space-y-1 rounded-xl bg-text/5 px-3 py-2">
                   <div className="flex justify-between text-muted">
-                    <dt>{order.mpPaymentId ? "Taxa do Mercado Pago" : "Taxa da maquininha"}</dt>
+                    <dt>
+                      {order.mpPaymentId ? "Taxa do Mercado Pago" : "Taxa da maquininha"}
+                      {data.cardMatches.some((m) => m.refKind === "pedido" && m.refId === order.id) && " (conferida)"}
+                    </dt>
                     <dd className="tabular-nums">− {formatPrice(order.fee)}</dd>
                   </div>
                   <div className="flex justify-between font-semibold">

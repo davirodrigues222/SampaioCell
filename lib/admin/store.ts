@@ -7,11 +7,13 @@
  */
 import { useSyncExternalStore } from "react";
 import { refreshCatalog } from "@/app/admin/actions";
+import { confirmMachineMatch, undoMachineMatch } from "@/app/admin/maquininha/actions";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { shrinkImage } from "./image";
 import type {
   AdminData,
   AdminProduct,
+  CardMatch,
   FinanceEntry,
   Order,
   OrderStatus,
@@ -64,6 +66,7 @@ function toOrder(r: any): Order {
     surcharge: Number(r.surcharge ?? 0),
     fee: Number(r.fee ?? 0),
     paymentLabel: r.payment_label ?? undefined,
+    paymentMethodId: r.payment_method_id ?? undefined,
     payment: r.payment,
     paid: r.paid,
     mpPaymentId: r.mp_payment_id ?? undefined,
@@ -97,6 +100,24 @@ function toPaymentSetting(r: any): PaymentSetting {
       percent: Number(o.percent ?? 0),
       fixed: Number(o.fixed ?? 0),
     })),
+    mpAccount: r.mp_account ?? undefined,
+  };
+}
+
+function toCardMatch(r: any): CardMatch {
+  return {
+    mpPaymentId: r.mp_payment_id,
+    account: r.mp_account,
+    refKind: r.ref_kind,
+    refId: r.ref_id,
+    line: r.line,
+    paidAt: r.paid_at,
+    mpAmount: Number(r.mp_amount),
+    net: Number(r.net),
+    fee: Number(r.fee),
+    label: r.label ?? undefined,
+    at: r.created_at,
+    by: r.created_by,
   };
 }
 
@@ -198,7 +219,7 @@ function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
 
 async function fetchAll(): Promise<AdminData> {
   const sb = supabaseBrowser();
-  const [products, moves, orders, services, finance, payments, repairServices, staff] = await Promise.all([
+  const [products, moves, orders, services, finance, payments, repairServices, staff, cardMatches] = await Promise.all([
     sb.from("products").select("*").order("name"),
     sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("orders").select("*, order_items(*), order_events(*)").order("created_at", { ascending: false }).limit(500),
@@ -207,6 +228,7 @@ async function fetchAll(): Promise<AdminData> {
     sb.from("payment_methods").select("*").order("created_at"),
     sb.from("repair_services").select("*").order("name"),
     sb.from("staff").select("id, name, role").order("name"),
+    sb.from("card_matches").select("*").order("paid_at", { ascending: false }).limit(2000),
   ]);
   return {
     products: check(products).map(toProduct),
@@ -218,6 +240,8 @@ async function fetchAll(): Promise<AdminData> {
     // a tabela nasce na migração 0008: sem ela, o resto do painel continua funcionando
     repairServices: repairServices.error?.code === "PGRST205" ? [] : check(repairServices).map(toRepairService),
     staff: check(staff),
+    // a tabela nasce na migração 0011: sem ela, o resto do painel continua funcionando
+    cardMatches: cardMatches.error?.code === "PGRST205" ? [] : check(cardMatches).map(toCardMatch),
   };
 }
 
@@ -471,9 +495,28 @@ export const adminActions = {
   /* Financeiro */
   /** Cria ou atualiza uma forma de pagamento (com as taxas de cada opção). */
   async savePaymentMethod(method: Omit<PaymentSetting, "id"> & { id?: string }) {
-    const row = { name: method.name.trim(), kind: method.kind, options: method.options };
+    const row = {
+      name: method.name.trim(),
+      kind: method.kind,
+      options: method.options,
+      // só vai quando a tela mostra a escolha da conta (precisa da migração 0011)
+      ...(method.mpAccount !== undefined && { mp_account: method.kind === "cartao" ? method.mpAccount || null : null }),
+    };
     const sb = supabaseBrowser();
     check(method.id ? await sb.from("payment_methods").update(row).eq("id", method.id) : await sb.from("payment_methods").insert(row));
+    await reloadAdminData();
+  },
+
+  /** Conferência da maquininha: liga a venda ao pagamento real (o servidor busca no Mercado Pago). */
+  async confirmCardMatch(input: { refKind: "pedido" | "os"; refId: string; line: number; account: string; paymentId: string }) {
+    const { error } = await confirmMachineMatch(input);
+    if (error) throw new Error(error);
+    await reloadAdminData();
+  },
+
+  async undoCardMatch(paymentId: string) {
+    const { error } = await undoMachineMatch(paymentId);
+    if (error) throw new Error(error);
     await reloadAdminData();
   },
 

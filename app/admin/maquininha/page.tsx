@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { CardMachinePreview } from "@/components/admin/card-machine-preview";
+import { CardReconciliation } from "@/components/admin/card-reconciliation";
 
-export const metadata: Metadata = { title: "Maquininha (prévia)" };
+export const metadata: Metadata = { title: "Conferência da maquininha" };
 
 export default function CardMachinePage() {
-  return <CardMachinePreview />;
+  return <CardReconciliation />;
 }

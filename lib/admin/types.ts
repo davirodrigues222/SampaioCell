@@ -58,6 +58,28 @@ export type PaymentSetting = {
   name: string;
   kind: PaymentKind;
   options: FeeOption[];
+  /** Maquininha do Mercado Pago: conta onde ela está (para a conferência), ex.: "DAVI". */
+  mpAccount?: string;
+};
+
+/** Venda (balcão ou forma de pagamento da OS) conferida com um pagamento real da maquininha. */
+export type CardMatch = {
+  mpPaymentId: string;
+  account: string;
+  refKind: "pedido" | "os";
+  refId: string;
+  /** OS com duas formas: qual delas (0 ou 1). */
+  line: number;
+  paidAt: string;
+  /** O que o cliente pagou na maquininha. */
+  mpAmount: number;
+  /** O que caiu na conta. */
+  net: number;
+  /** Taxa real para a loja. */
+  fee: number;
+  label?: string;
+  at: string;
+  by: string;
 };
 
 export type OrderItem = {
@@ -87,6 +109,8 @@ export type Order = {
   payment: PaymentMethod;
   /** Forma cadastrada usada na venda, ex.: "Maquininha Stone · Crédito 3x". */
   paymentLabel?: string;
+  /** Id da forma cadastrada (venda no balcão). */
+  paymentMethodId?: string;
   paid: boolean;
   /** Pago pelo site: nº do pagamento no Mercado Pago. */
   mpPaymentId?: string;
@@ -219,4 +243,5 @@ export type AdminData = {
   paymentMethods: PaymentSetting[];
   repairServices: RepairService[];
   staff: StaffMember[];
+  cardMatches: CardMatch[];
 };

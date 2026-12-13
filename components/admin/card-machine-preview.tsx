@@ -31,7 +31,7 @@ export function CardMachinePreview() {
     <>
       <PageTitle
         title="Maquininha (prévia)"
-        back={{ href: "/admin/configuracoes", label: "Configurações" }}
+        back={{ href: "/admin/maquininha", label: "Conferência" }}
         description="Como vai funcionar a cobrança integrada e a conferência com o Mercado Pago."
       />
       <p role="note" className="mb-5 flex gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">

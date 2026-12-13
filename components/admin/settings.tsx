@@ -40,7 +40,7 @@ export function SettingsPage() {
 
         <Card title="Maquininha">
           <Link href="/admin/maquininha" className={rowClass}>
-            <Smartphone className="size-5" aria-hidden /> Ver a prévia da integração
+            <Smartphone className="size-5" aria-hidden /> Conferência da maquininha
           </Link>
         </Card>
 

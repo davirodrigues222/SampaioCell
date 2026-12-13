@@ -20,7 +20,7 @@ import {
 } from "@/lib/admin/labels";
 import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import type { AdminData, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
+import type { AdminData, CardMatch, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
 import { SearchBox } from "./orders";
 import { PaymentLines } from "./payment-lines";
@@ -175,7 +175,7 @@ export function ServiceOrderDetail({ id }: { id: string }) {
             </dl>
           </Card>
 
-          <ValuesCard so={so} />
+          <ValuesCard so={so} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
 
           <Card title="Fotos do aparelho">
             <PhotoGallery serviceOrderId={so.id} />
@@ -259,7 +259,7 @@ function PasswordInfo({ password }: { password?: string }) {
   );
 }
 
-function ValuesCard({ so }: { so: ServiceOrder }) {
+function ValuesCard({ so, matches }: { so: ServiceOrder; matches: CardMatch[] }) {
   const fees = so.payments.reduce((s, p) => s + p.fee, 0);
   const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
   const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0);
@@ -283,7 +283,11 @@ function ValuesCard({ so }: { so: ServiceOrder }) {
             </>
           )}
           {so.payments.map((p, i) => (
-            <Row key={i} label={p.label} value={`${formatPrice(p.charged)}${p.fee ? ` (taxa ${formatPrice(p.fee)}${p.surcharge > 0 ? ", repassada" : ""})` : ""}`} />
+            <Row
+              key={i}
+              label={p.label}
+              value={`${formatPrice(p.charged)}${p.fee ? ` (taxa ${formatPrice(p.fee)}${p.surcharge > 0 ? ", repassada" : ""}${matches.some((m) => m.line === i) ? ", conferida" : ""})` : ""}`}
+            />
           ))}
         </dl>
         {(so.partType || so.approval) && (
