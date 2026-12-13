@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExternalLink, LogOut, UserRound } from "lucide-react";
+import { ExternalLink, LogOut, Smartphone, UserRound } from "lucide-react";
 import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PaymentSettings } from "./payment-settings";
@@ -37,6 +37,12 @@ export function SettingsPage() {
         <PaymentSettings />
 
         <RepairServiceSettings />
+
+        <Card title="Maquininha">
+          <Link href="/admin/maquininha" className={rowClass}>
+            <Smartphone className="size-5" aria-hidden /> Ver a prévia da integração
+          </Link>
+        </Card>
 
         <Card title="Aparência">
           <div className="px-2 py-2 md:px-3">
