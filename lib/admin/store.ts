@@ -135,8 +135,12 @@ function toService(r: any): ServiceOrder {
       optionId: p.optionId,
       label: p.label,
       amount: Number(p.amount),
+      surcharge: Number(p.surcharge ?? 0),
+      charged: Number(p.charged ?? p.amount),
       fee: Number(p.fee),
       net: Number(p.net),
+      passFee: !!p.passFee,
+      feeAdjusted: !!p.feeAdjusted,
     })),
     partsCost: num(r.parts_cost),
     partsShipping: num(r.parts_shipping),
@@ -321,7 +325,8 @@ export type ServiceOrderInput = {
   serviceId: string | null;
   subtotal: number | null;
   discount: number;
-  payments: { methodId: string; optionId: string; amount: number }[];
+  /** `fee` só vai quando a taxa foi ajustada na mão. */
+  payments: { methodId: string; optionId: string; amount: number; fee?: number }[];
   partsCost: number | null;
   partsShipping: number | null;
   supplier: string;
@@ -494,6 +499,8 @@ export const adminActions = {
     discount: number;
     /** Repassar a taxa ao cliente (ele paga a mais, a loja recebe o valor cheio). */
     passFee: boolean;
+    /** Taxa ajustada na mão (o que a maquininha cobrou). Vazio = a cadastrada. */
+    fee?: number;
     customerName?: string;
     customerPhone?: string;
     notes?: string;
@@ -509,6 +516,7 @@ export const adminActions = {
           p_customer_name: sale.customerName ?? null,
           p_customer_phone: sale.customerPhone ?? null,
           p_notes: sale.notes ?? null,
+          p_fee: sale.fee ?? null,
         })
         .single<{ id: string }>(),
     );

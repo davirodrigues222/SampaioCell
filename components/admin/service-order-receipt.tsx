@@ -61,6 +61,7 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 /** Comprovante em A4. Sem custos, laudo, anotações internas nem a senha do aparelho. */
 function Receipt({ so }: { so: ServiceOrder }) {
   const { legal } = store;
+  const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
   return (
     <div data-print-sheet className="bg-white font-sans text-[11px] leading-snug text-black">
       <header className="flex items-start justify-between gap-6 border-b-2 border-black pb-2">
@@ -117,11 +118,17 @@ function Receipt({ so }: { so: ServiceOrder }) {
               </>
             )}
             <p className="text-sm"><strong>Total: {formatPrice(so.price)}</strong></p>
+            {surcharge > 0 && (
+              <>
+                <Line label="Acréscimo do cartão">{formatPrice(surcharge)}</Line>
+                <p className="text-sm"><strong>Total pago: {formatPrice(so.price + surcharge)}</strong></p>
+              </>
+            )}
           </>
         ) : (
           <p>Valor a combinar.</p>
         )}
-        {so.payments.length > 0 && <Line label="Pagamento">{so.payments.map((p) => `${p.label} (${formatPrice(p.amount)})`).join(" + ")}</Line>}
+        {so.payments.length > 0 && <Line label="Pagamento">{so.payments.map((p) => `${p.label} (${formatPrice(p.charged)})`).join(" + ")}</Line>}
         {so.partType && (
           <Line label="Peça">
             {partType[so.partType]}

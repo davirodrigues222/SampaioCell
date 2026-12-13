@@ -26,15 +26,49 @@ export function describeFee(o: Pick<FeeOption, "percent" | "fixed">) {
 
 /* ---------- Pagamento da OS (uma ou duas formas) ---------- */
 
-/** O que está na tela: a forma, a opção e o valor digitado (o valor só conta quando são duas). */
-export type PayLine = { methodId: string; optionId: string; amount: string };
+/**
+ * O que está na tela: a forma, a opção e o valor digitado (o valor só conta quando são duas).
+ * `fee` preenchido = taxa ajustada na mão (o que a maquininha realmente cobrou).
+ * `passFee` = repassar a taxa: o cliente paga a parte dele + a taxa, e a loja recebe a parte cheia.
+ */
+export type PayLine = { methodId: string; optionId: string; amount: string; fee?: string; passFee?: boolean };
 
 export const emptyPayLine: PayLine = { methodId: "", optionId: "", amount: "" };
+
+/** Taxa digitada na mão: undefined = usar a cadastrada; NaN = inválida. */
+export function feeOverride(text: string | undefined, paid: number) {
+  if (text === undefined || !text.trim()) return undefined;
+  const fee = parseMoney(text);
+  return fee !== undefined && Number.isFinite(fee) && fee >= 0 && cents(fee) < paid ? cents(fee) : NaN;
+}
+
+export const feeOverrideError = "A taxa ajustada precisa ser um valor menor que o valor pago.";
 
 /** Confere as formas escolhidas e calcula taxas. Nada escolhido = lista vazia, sem erro. */
 export function resolvePayments(lines: PayLine[], methods: PaymentSetting[], total: number) {
   const split = lines.length > 1;
-  const result = { items: [] as { methodId: string; optionId: string; label: string; amount: number; fee: number; net: number }[], fees: 0, missing: 0, error: "" };
+  const result = {
+    items: [] as {
+      methodId: string;
+      optionId: string;
+      label: string;
+      /** Parte do total da OS paga nesta forma. */
+      amount: number;
+      /** Acréscimo da taxa repassada (0 sem repasse). */
+      surcharge: number;
+      /** O que o cliente pagou nesta forma (amount + surcharge). */
+      charged: number;
+      fee: number;
+      net: number;
+      passFee: boolean;
+      feeAdjusted: boolean;
+      autoFee: number;
+    }[],
+    fees: 0,
+    surcharge: 0,
+    missing: 0,
+    error: "",
+  };
   if (!split && !lines[0]?.methodId) return result;
 
   let sum = 0;
@@ -50,12 +84,30 @@ export function resolvePayments(lines: PayLine[], methods: PaymentSetting[], tot
     }
     sum = cents(sum + amount);
     if (!method || !option) continue;
-    const { fee, net } = computeFee(amount, option, false);
+    const calc = computeFee(amount, option, !!line.passFee);
+    const autoFee = calc.fee;
+    const override = feeOverride(line.fee, calc.gross);
+    if (Number.isNaN(override)) result.error ||= feeOverrideError;
+    const feeAdjusted = override !== undefined && !Number.isNaN(override);
+    const fee = feeAdjusted ? override : autoFee;
     const label = method.options.length > 1 ? `${method.name} · ${option.label}` : method.name;
-    result.items.push({ methodId: method.id, optionId: option.id, label, amount, fee, net });
+    const passFee = calc.surcharge > 0;
+    result.items.push({ methodId: method.id, optionId: option.id, label, amount, surcharge: calc.surcharge, charged: calc.gross, fee, net: cents(calc.gross - fee), passFee, feeAdjusted, autoFee });
     result.fees = cents(result.fees + fee);
+    result.surcharge = cents(result.surcharge + calc.surcharge);
   }
   result.missing = cents(total - sum);
   if (result.missing !== 0) result.error ||= "A soma das formas de pagamento precisa ser igual ao total.";
   return result;
+}
+
+/** O que vai para o banco: a taxa só quando foi ajustada na mão (senão o banco calcula). */
+export function paymentsToSave(items: ReturnType<typeof resolvePayments>["items"]) {
+  return items.map(({ methodId, optionId, amount, fee, feeAdjusted, passFee }) => ({
+    methodId,
+    optionId,
+    amount,
+    ...(passFee && { passFee }),
+    ...(feeAdjusted && { fee }),
+  }));
 }

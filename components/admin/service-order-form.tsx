@@ -462,7 +462,7 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
               <div id="os-pagamento" tabIndex={-1} className="space-y-4 outline-none!">
                 <SectionTitle title="Pagamento previsto" note={locked ? undefined : "Opcional. É confirmado na entrega."} />
                 {locked ? (
-                  <p className="text-sm text-muted">{so?.payments.map((p) => `${p.label} (${formatPrice(p.amount)})`).join(" + ") || "Não informado."}</p>
+                  <p className="text-sm text-muted">{so?.payments.map((p) => `${p.label} (${formatPrice(p.charged)}${p.surcharge > 0 ? ", taxa repassada" : ""})`).join(" + ") || "Não informado."}</p>
                 ) : (
                   <PaymentLines lines={v.payments} onChange={(payments) => set({ payments })} methods={data.paymentMethods} total={t.total} />
                 )}
@@ -505,12 +505,18 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
               <Row label="Preço do serviço" value={formatPrice(t.subtotal)} />
               {t.discount > 0 && <Row label="Desconto" value={`− ${formatPrice(t.discount)}`} />}
               <Row label="Total ao cliente" value={formatPrice(t.total)} strong />
+              {t.pay.surcharge > 0 && (
+                <>
+                  <Row label="Acréscimo (taxa repassada)" value={`+ ${formatPrice(t.pay.surcharge)}`} />
+                  <Row label="Cliente paga" value={formatPrice(t.charged)} strong />
+                </>
+              )}
               <Row label="Taxas" value={`− ${formatPrice(t.pay.fees)}`} />
               <Row label="Líquido" value={formatPrice(t.net)} />
               <Row label="Custos (peça + frete)" value={`− ${formatPrice(t.costs)}`} />
               <Row
                 label="Lucro estimado"
-                value={`${formatPrice(t.profit)}${t.total > 0 ? ` (${Math.round((t.profit / t.total) * 100)}%)` : ""}`}
+                value={`${formatPrice(t.profit)}${t.charged > 0 ? ` (${Math.round((t.profit / t.charged) * 100)}%)` : ""}`}
                 strong
                 danger={t.profit < 0}
               />

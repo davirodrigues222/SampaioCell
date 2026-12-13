@@ -1,5 +1,5 @@
 /** Regras do formulário da OS: valores iniciais, contas e validação (sem nada de tela). */
-import { resolvePayments, emptyPayLine, type PayLine } from "./fees";
+import { resolvePayments, emptyPayLine, paymentsToSave, type PayLine } from "./fees";
 import { addBusinessDays, dayKey, moneyInput, parseMoney } from "./format";
 import { checklistItems } from "./labels";
 import type { ServiceOrderInput } from "./store";
@@ -81,7 +81,7 @@ export function newForm(user: AdminUser): FormState {
 
 export function paymentLinesOf(so: ServiceOrder): PayLine[] {
   return so.payments.length
-    ? so.payments.map((p) => ({ methodId: p.methodId, optionId: p.optionId, amount: moneyInput(p.amount) }))
+    ? so.payments.map((p) => ({ methodId: p.methodId, optionId: p.optionId, amount: moneyInput(p.amount), ...(p.passFee && { passFee: true }), ...(p.feeAdjusted && { fee: moneyInput(p.fee) }) }))
     : [emptyPayLine];
 }
 
@@ -135,8 +135,10 @@ export function totals(v: FormState, data: AdminData) {
   const total = Math.max(cents(subtotal - discount), 0);
   const pay = resolvePayments(v.payments, data.paymentMethods, total);
   const costs = cents(amountOf(v.partsCost) + amountOf(v.partsShipping));
-  const net = cents(total - pay.fees);
-  return { subtotal, discount, total, pay, costs, net, profit: cents(net - costs) };
+  // o cliente paga o total + a taxa repassada (se houver); a loja fica com o que sobra das taxas
+  const charged = cents(total + pay.surcharge);
+  const net = cents(charged - pay.fees);
+  return { subtotal, discount, total, charged, pay, costs, net, profit: cents(net - costs) };
 }
 
 export const needsAuthorization = (t: PartType | "") => t === "compativel" || t === "usada";
@@ -217,7 +219,7 @@ export function toInput(v: FormState, data: AdminData, isNew: boolean): ServiceO
     serviceId: v.serviceId || null,
     subtotal: v.amount.trim() ? t.subtotal : null,
     discount: t.discount,
-    payments: t.pay.items.map(({ methodId, optionId, amount }) => ({ methodId, optionId, amount })),
+    payments: paymentsToSave(t.pay.items),
     partsCost: parseMoney(v.partsCost) ?? null,
     partsShipping: parseMoney(v.partsShipping) ?? null,
     supplier: v.supplier,

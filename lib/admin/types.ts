@@ -130,9 +130,18 @@ export type ServicePayment = {
   methodId: string;
   optionId: string;
   label: string;
+  /** Parte do total da OS paga nesta forma. */
   amount: number;
+  /** Acréscimo da taxa repassada ao cliente (0 sem repasse). */
+  surcharge: number;
+  /** O que o cliente pagou nesta forma (amount + surcharge). */
+  charged: number;
   fee: number;
   net: number;
+  /** A taxa foi repassada ao cliente. */
+  passFee?: boolean;
+  /** A taxa foi digitada na mão (diferente da cadastrada). */
+  feeAdjusted?: boolean;
 };
 
 /** Serviço do catálogo da assistência (Configurações). */

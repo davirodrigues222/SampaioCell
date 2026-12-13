@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Minus, PackageSearch, Plus, ShoppingBag, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { computeFee, describeFee } from "@/lib/admin/fees";
+import { computeFee, describeFee, feeOverride, feeOverrideError } from "@/lib/admin/fees";
 import { adminActions, useAdminData } from "@/lib/admin/store";
+import { FeeAdjust } from "./payment-lines";
 import { ProductPicker, type PickedLine } from "./product-picker";
 import { useAction } from "./use-action";
 import { AdminLoading, Card, EmptyState, Field, PageTitle, btn, iconBtn, inputClass, textareaClass } from "./ui";
@@ -23,6 +24,8 @@ export function NewCounterSale() {
   const [methodId, setMethodId] = useState<string | null>(null);
   const [optionId, setOptionId] = useState("");
   const [passFee, setPassFee] = useState(false);
+  /** Taxa ajustada na mão; undefined = a cadastrada. */
+  const [feeText, setFeeText] = useState<string | undefined>();
   const [discount, setDiscount] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -37,6 +40,10 @@ export function NewCounterSale() {
   const hasFee = !!option && (option.percent > 0 || option.fixed > 0);
   const calc = computeFee(base, option, passFee && hasFee);
   const total = calc.gross;
+  const override = feeOverride(feeText, total);
+  const feeAdjusted = override !== undefined && !Number.isNaN(override);
+  const fee = feeAdjusted ? override : calc.fee;
+  const net = Math.round((total - fee) * 100) / 100;
   const units = lines.reduce((s, l) => s + l.quantity, 0);
 
   const setQty = (id: string, quantity: number) =>
@@ -49,6 +56,7 @@ export function NewCounterSale() {
     if (!option) return action.setError("Escolha a opção de pagamento (débito, crédito...).");
     if (!Number.isFinite(discountValue) || discountValue < 0) return action.setError("Desconto inválido.");
     if (discountValue >= subtotal) return action.setError("O desconto não pode ser igual ou maior que o total.");
+    if (Number.isNaN(override)) return action.setError(feeOverrideError);
     let id = "";
     const ok = await action.run(async () => {
       id = await adminActions.createCounterSale({
@@ -57,6 +65,7 @@ export function NewCounterSale() {
         optionId: option.id,
         discount: Math.round(discountValue * 100) / 100,
         passFee: passFee && hasFee,
+        fee: feeAdjusted ? fee : undefined,
         customerName: name.trim() || undefined,
         customerPhone: phone.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -124,6 +133,7 @@ export function NewCounterSale() {
                         onClick={() => {
                           setMethodId(m.id);
                           setOptionId(m.options.length === 1 ? m.options[0].id : "");
+                          setFeeText(undefined);
                         }}
                         className={`pressable min-h-11 rounded-xl border px-2 text-sm font-semibold ${methodId === m.id ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
                       >
@@ -139,7 +149,14 @@ export function NewCounterSale() {
               </div>
               {method && method.options.length > 1 && (
                 <Field label="Como o cliente pagou?">
-                  <select value={optionId} onChange={(e) => setOptionId(e.target.value)} className={inputClass}>
+                  <select
+                    value={optionId}
+                    onChange={(e) => {
+                      setOptionId(e.target.value);
+                      setFeeText(undefined);
+                    }}
+                    className={inputClass}
+                  >
                     <option value="" disabled>Escolha…</option>
                     {method.options.map((o) => (
                       <option key={o.id} value={o.id}>{o.label} ({describeFee(o)})</option>
@@ -158,6 +175,9 @@ export function NewCounterSale() {
                     <span className="block text-muted">O cliente paga um pouco a mais e a loja recebe o valor cheio da venda.</span>
                   </span>
                 </label>
+              )}
+              {option && total > 0 && (method?.kind === "cartao" || calc.fee > 0) && (
+                <FeeAdjust autoFee={calc.fee} paid={total} value={feeText} onChange={setFeeText} />
               )}
               <dl className="space-y-1 border-t border-line pt-3 text-sm">
                 <div className="flex justify-between text-muted">
@@ -180,15 +200,15 @@ export function NewCounterSale() {
                   <dt>Cliente paga</dt>
                   <dd className="tabular-nums">{formatPrice(total)}</dd>
                 </div>
-                {calc.fee > 0 && (
+                {fee > 0 && (
                   <>
                     <div className="flex justify-between text-muted">
-                      <dt>Taxa da maquininha ({describeFee(option!)})</dt>
-                      <dd className="tabular-nums">− {formatPrice(calc.fee)}</dd>
+                      <dt>Taxa da maquininha ({feeAdjusted ? "ajustada" : describeFee(option!)})</dt>
+                      <dd className="tabular-nums">− {formatPrice(fee)}</dd>
                     </div>
                     <div className="flex justify-between font-semibold text-emerald-700 dark:text-emerald-300">
                       <dt>Você recebe (líquido)</dt>
-                      <dd className="tabular-nums">{formatPrice(calc.net)}</dd>
+                      <dd className="tabular-nums">{formatPrice(net)}</dd>
                     </div>
                   </>
                 )}

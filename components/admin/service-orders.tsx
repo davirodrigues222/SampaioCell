@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, MessageCircle, Pencil, Plus, Smartphone, Tablet, Wrench } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
-import { resolvePayments, type PayLine } from "@/lib/admin/fees";
+import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
 import { customerWhatsapp, formatDate, formatDateTime, formatDay, formatRelative } from "@/lib/admin/format";
 import {
   approvalLabel,
@@ -261,8 +261,9 @@ function PasswordInfo({ password }: { password?: string }) {
 
 function ValuesCard({ so }: { so: ServiceOrder }) {
   const fees = so.payments.reduce((s, p) => s + p.fee, 0);
+  const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
   const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0);
-  const profit = (so.price ?? 0) - fees - costs;
+  const profit = (so.price ?? 0) + surcharge - fees - costs;
   return (
     <Card title="Valores e orçamento">
       <div className="divide-y divide-line text-sm [&>*]:p-4 md:[&>*]:px-5">
@@ -275,8 +276,14 @@ function ValuesCard({ so }: { so: ServiceOrder }) {
             </>
           )}
           <Row label="Total ao cliente" value={so.price !== undefined ? formatPrice(so.price) : "Sem valor"} strong />
+          {surcharge > 0 && so.price !== undefined && (
+            <>
+              <Row label="Acréscimo (taxa repassada)" value={`+ ${formatPrice(surcharge)}`} />
+              <Row label="Cliente pagou" value={formatPrice(so.price + surcharge)} strong />
+            </>
+          )}
           {so.payments.map((p, i) => (
-            <Row key={i} label={p.label} value={`${formatPrice(p.amount)}${p.fee ? ` (taxa ${formatPrice(p.fee)})` : ""}`} />
+            <Row key={i} label={p.label} value={`${formatPrice(p.charged)}${p.fee ? ` (taxa ${formatPrice(p.fee)}${p.surcharge > 0 ? ", repassada" : ""})` : ""}`} />
           ))}
         </dl>
         {(so.partType || so.approval) && (
@@ -347,12 +354,12 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    let confirmed: { methodId: string; optionId: string; amount: number }[] | undefined;
+    let confirmed: ReturnType<typeof paymentsToSave> | undefined;
     if (paying) {
       const pay = resolvePayments(payments, data.paymentMethods, so.price!);
       if (pay.error) return action.setError(pay.error);
       if (!pay.items.length) return action.setError("Confirme a forma de pagamento.");
-      confirmed = pay.items.map(({ methodId, optionId, amount }) => ({ methodId, optionId, amount }));
+      confirmed = paymentsToSave(pay.items);
     }
     if (
       so.approval === "aguardando" &&
