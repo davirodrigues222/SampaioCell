@@ -9,7 +9,8 @@ import { orderChannel, orderNext, orderStatus, paymentMethod } from "@/lib/admin
 import { adminActions, isAwaitingPayment, orderTotal, useAdminData } from "@/lib/admin/store";
 import { runOrAlert, useAction } from "./use-action";
 import { OrderReturnDialog } from "./order-return";
-import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
+import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
+import { CardCheck, orderRows } from "./card-check";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertos" | "aguardando" | OrderStatus | "todos";
@@ -320,6 +321,7 @@ export function OrderDetail({ id }: { id: string }) {
                 />
                 <span className="font-semibold">Pagamento recebido</span>
               </label>
+              <CardCheck rows={orderRows(data, order)} data={data} />
             </div>
           </Card>
 

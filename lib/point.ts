@@ -93,10 +93,23 @@ function toMachinePayment(x: any, account: string): MachinePayment | null {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/** Id da conta no Mercado Pago (guardado enquanto o servidor estiver de pé). */
+const userIds = new Map<string, Promise<string>>();
+function userIdOf(account: string) {
+  let id = userIds.get(account);
+  if (!id) {
+    id = mercadoPago<{ id: number }>(account, "/users/me").then((u) => String(u.id));
+    id.catch(() => userIds.delete(account));
+    userIds.set(account, id);
+  }
+  return id;
+}
+
 /** Vendas na maquininha entre `begin` e `end` (aprovadas e as desfeitas depois). */
 export async function listMachinePayments(account: string, begin: Date, end: Date) {
   const out: MachinePayment[] = [];
-  const range = `range=date_created&begin_date=${begin.toISOString()}&end_date=${end.toISOString()}`;
+  // sem collector.id a busca mistura as compras feitas pela conta e pode deixar vendas de fora
+  const range = `collector.id=${await userIdOf(account)}&range=date_created&begin_date=${begin.toISOString()}&end_date=${end.toISOString()}`;
   for (let offset = 0; offset < 1000; offset += 100) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const page = await mercadoPago<{ results?: any[]; paging?: { total?: number } }>(

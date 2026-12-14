@@ -23,6 +23,7 @@ import { adminActions, useAdminData } from "@/lib/admin/store";
 import type { AdminData, CardMatch, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
 import { SearchBox } from "./orders";
+import { CardCheck, serviceRows } from "./card-check";
 import { PaymentLines } from "./payment-lines";
 import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
@@ -176,6 +177,12 @@ export function ServiceOrderDetail({ id }: { id: string }) {
           </Card>
 
           <ValuesCard so={so} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
+
+          {serviceRows(data, so).length > 0 && (
+            <Card>
+              <CardCheck rows={serviceRows(data, so)} data={data} className="space-y-4 p-4 md:px-5" />
+            </Card>
+          )}
 
           <Card title="Fotos do aparelho">
             <PhotoGallery serviceOrderId={so.id} />
