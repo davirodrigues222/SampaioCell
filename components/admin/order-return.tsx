@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Minus, Plus, Undo2, X } from "lucide-react";
+import { CreditCard, Minus, Plus, Undo2, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { adminActions, orderTotal } from "@/lib/admin/store";
 import type { Order } from "@/lib/admin/types";
@@ -13,13 +13,27 @@ type Reason = (typeof reasons)[number];
 
 type Line = { quantity: number; restock: boolean };
 
+/** Estorno feito na maquininha do Mercado Pago (a devolução já vem preenchida). */
+export type MachineRefund = {
+  account: string;
+  paymentId: string;
+  /** Quanto voltou para o cartão do cliente. */
+  refunded: number;
+  /** Taxa que o Mercado Pago devolveu e ainda não saiu das despesas. */
+  feeBack: number;
+};
+
 /** Janela para registrar a devolução de um pedido entregue. */
-export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: () => void }) {
+export function OrderReturnDialog({ order, machineRefund, onClose }: { order: Order; machineRefund?: MachineRefund; onClose: () => void }) {
   const items = order.items.filter((i) => i.id);
   const [lines, setLines] = useState<Line[]>(() => items.map((i) => ({ quantity: i.quantity, restock: true })));
   const [reason, setReason] = useState<Reason | null>(null);
   const [detail, setDetail] = useState("");
-  const [refund, setRefund] = useState<string | null>(null); // null = calcula sozinho
+  const max = orderTotal(order);
+  // estorno na maquininha: o valor devolvido é o que voltou para o cartão
+  const [refund, setRefund] = useState<string | null>(() =>
+    machineRefund ? Math.min(machineRefund.refunded, max).toFixed(2).replace(".", ",") : null,
+  ); // null = calcula sozinho
   const action = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -35,7 +49,6 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
   const discountFactor = fullSubtotal > 0 ? (fullSubtotal - order.discount + order.surcharge) / fullSubtotal : 1;
   const itemsValue = Math.round(items.reduce((s, it, i) => s + it.price * lines[i].quantity, 0) * discountFactor * 100) / 100;
   const refundValue = refund === null ? itemsValue : Number(refund.replace(",", "."));
-  const max = orderTotal(order);
   const units = lines.reduce((s, l) => s + l.quantity, 0);
   const restocked = lines.reduce((s, l) => s + (l.restock ? l.quantity : 0), 0);
 
@@ -49,19 +62,28 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reason) return action.setError("Escolha o motivo da devolução.");
+    if (!reason && !machineRefund) return action.setError("Escolha o motivo da devolução.");
     if (units === 0) return action.setError("Escolha pelo menos um item devolvido.");
     if (!Number.isFinite(refundValue) || refundValue < 0) return action.setError("Valor devolvido inválido.");
     if (refundValue > max) return action.setError(`O valor devolvido não pode passar de ${formatPrice(max)}.`);
     if (reason === "Outro motivo" && !detail.trim()) return action.setError("Escreva o motivo da devolução.");
-    const fullReason = reason === "Outro motivo" ? detail.trim() : detail.trim() ? `${reason}: ${detail.trim()}` : reason;
-    const ok = await action.run(() =>
-      adminActions.returnOrder(order.id, {
+    const base = reason ?? "Estorno na maquininha";
+    const fullReason = reason === "Outro motivo" ? detail.trim() : detail.trim() ? `${base}: ${detail.trim()}` : base;
+    const ok = await action.run(async () => {
+      await adminActions.returnOrder(order.id, {
         items: items.flatMap((it, i) => (lines[i].quantity > 0 ? [{ itemId: it.id!, quantity: lines[i].quantity, restock: lines[i].restock }] : [])),
         refund: Math.round(refundValue * 100) / 100,
         reason: fullReason,
-      }),
-    );
+      });
+      // e tira das despesas a taxa que o Mercado Pago devolveu
+      if (machineRefund && machineRefund.feeBack > 0) {
+        try {
+          await adminActions.refundCardFee(machineRefund.account, machineRefund.paymentId);
+        } catch (e) {
+          window.alert(`A devolução foi registrada, mas a taxa não saiu das despesas (${e instanceof Error ? e.message : e}). Use “Tirar a taxa do caixa” na conferência da venda.`);
+        }
+      }
+    });
     if (ok) onClose();
   };
 
@@ -80,8 +102,24 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-4">
+          {machineRefund && (
+            <div className="flex gap-3 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm">
+              <CreditCard className="mt-0.5 size-5 shrink-0 text-red-700 dark:text-red-300" aria-hidden />
+              <p>
+                <strong>A maquininha devolveu {formatPrice(machineRefund.refunded)} para o cartão do cliente.</strong> Confira abaixo o que voltou
+                e confirme: a devolução sai do caixa, os produtos voltam ao estoque
+                {machineRefund.feeBack > 0 && (
+                  <>
+                    {" "}e a taxa de <strong className="tabular-nums">{formatPrice(machineRefund.feeBack)}</strong> que o Mercado Pago devolveu sai das despesas
+                  </>
+                )}
+                , tudo de uma vez.
+              </p>
+            </div>
+          )}
+
           <div>
-            <p id="motivo-label" className="mb-1.5 text-sm font-semibold">Motivo</p>
+            <p id="motivo-label" className="mb-1.5 text-sm font-semibold">Motivo{machineRefund ? " (opcional)" : ""}</p>
             <div role="group" aria-labelledby="motivo-label" className="flex flex-wrap gap-2">
               {reasons.map((r) => (
                 <button
@@ -142,7 +180,7 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
 
           <Field
             label="Valor devolvido ao cliente"
-            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}${order.fee ? " A taxa da maquininha só volta se o estorno for feito na própria maquininha do Mercado Pago (aí use “Tirar a taxa do caixa” na conferência da venda)." : ""}`}
+            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}${order.fee && !machineRefund ? " A taxa da maquininha só volta se o estorno for feito na própria maquininha do Mercado Pago (o sistema avisa e tira a taxa sozinho)." : ""}`}
           >
             <input
               inputMode="decimal"
@@ -162,7 +200,7 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
             <button type="button" onClick={onClose} className={`${btn.secondary} flex-1 sm:flex-none`}>Voltar</button>
             <button type="submit" disabled={action.pending || units === 0} className={`${btn.primary} flex-1`}>
               <Undo2 className="size-4" aria-hidden />
-              {action.pending ? "Registrando…" : "Confirmar devolução"}
+              {action.pending ? "Registrando…" : machineRefund ? "Registrar a devolução" : "Confirmar devolução"}
             </button>
           </div>
         </div>

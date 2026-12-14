@@ -7,14 +7,15 @@
  * a taxa da venda vira a real (valor da venda − o que caiu na conta).
  */
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, RefreshCw, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, CreditCard, RefreshCw, Undo2, X } from "lucide-react";
 import { fetchMachinePayments } from "@/app/admin/maquininha/actions";
 import { formatPrice } from "@/lib/format";
 import { adminActions, orderTotal } from "@/lib/admin/store";
 import type { AdminData, CardMatch, Order, ServiceOrder } from "@/lib/admin/types";
 import type { MachinePayment } from "@/lib/point";
-import { runOrAlert } from "./use-action";
+import { OrderReturnDialog } from "./order-return";
+import { runOrAlert, useAction } from "./use-action";
 import { Badge, btn, iconBtn, inputClass } from "./ui";
 
 /* ---------- Datas (horário de Fortaleza) ---------- */
@@ -94,6 +95,7 @@ export function serviceRows(data: AdminData, so: ServiceOrder): SaleRow[] {
         fee: p.fee,
         account,
         match,
+        returned: !!match?.reversalEntry,
       },
     ];
   });
@@ -118,6 +120,19 @@ function reversal(p: MachinePayment) {
   if (p.status === "cancelada") return "Cancelada na maquininha";
   if (p.status === "contestada") return "Contestada pelo cliente no banco (chargeback)";
   return `Estornada em parte na maquininha (${formatPrice(p.refunded)} devolvido ao cliente)`;
+}
+
+/** O estorno de uma venda conferida, pronto para registrar no sistema. */
+export function reversalOf(row: SaleRow, p: MachinePayment) {
+  const m = row.match!;
+  return {
+    account: m.account,
+    paymentId: m.mpPaymentId,
+    /** O que sai do caixa: o que voltou para o cartão, sem os juros que o cliente pagou (nunca entraram). */
+    refunded: Math.min(p.refunded || p.amount, row.charged),
+    /** Taxa que o Mercado Pago devolveu e ainda está nas despesas. */
+    feeBack: Math.max(Math.round((Math.min(p.feeRefunded, m.fee) - m.feeRefunded) * 100) / 100, 0),
+  };
 }
 
 /** A maquininha pode ter cobrado a mais (juros pagos pelo cliente), nunca a menos. */
@@ -211,10 +226,13 @@ export function MatchControl({
   state,
   loading,
   emptyAction,
+  onRegister,
 }: {
   row: SaleRow;
   state: ReturnType<typeof matchState>;
   loading: boolean;
+  /** Abre a janela de registrar o estorno (sem ela: na venda, leva até a venda; na OS, registra direto). */
+  onRegister?: (row: SaleRow) => void;
   /** Ao lado de "nenhuma venda encontrada" (ex.: "Buscar de novo"). */
   emptyAction?: React.ReactNode;
 }) {
@@ -236,7 +254,15 @@ export function MatchControl({
     ).finally(() => setBusy(false));
   };
 
-  const feeBack = reversedPayment && row.match ? Math.round((Math.min(reversedPayment.feeRefunded, row.match.fee) - row.match.feeRefunded) * 100) / 100 : 0;
+  const pendingReversal = reversedPayment && !row.returned ? reversalOf(row, reversedPayment) : undefined;
+  // devolução registrada à parte (ex.: pelo botão da venda): a taxa devolvida ainda pode sair aqui
+  const feeBack = reversedPayment && row.returned ? reversalOf(row, reversedPayment).feeBack : 0;
+  const register = () => {
+    if (onRegister) return onRegister(row);
+    if (!row.match) return;
+    setBusy(true);
+    void runOrAlert(() => adminActions.registerCardReversal(row.match!.account, row.match!.mpPaymentId)).finally(() => setBusy(false));
+  };
   const refundFee = () => {
     if (!row.match) return;
     setBusy(true);
@@ -251,21 +277,37 @@ export function MatchControl({
 
   return (
     <div className="space-y-3">
-      {reversedPayment && !row.returned && (
-        <p role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" aria-hidden />
-          <span>
-            <strong>{reversal(reversedPayment)}.</strong>{" "}
-            {row.refKind === "pedido" ? (
-              <>Registre a devolução na venda (botão “Registrar devolução”) para o caixa e o estoque ficarem certos.</>
-            ) : (
-              <>
-                Lance o valor devolvido como saída no{" "}
-                <Link href="/admin/financeiro" className="font-semibold underline underline-offset-2">Financeiro</Link> para o caixa ficar certo.
-              </>
-            )}
-          </span>
-        </p>
+      {reversedPayment && pendingReversal && (
+        <div role="alert" className="space-y-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
+          <p className="flex gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" aria-hidden />
+            <span>
+              <strong>{reversal(reversedPayment)}.</strong>{" "}
+              {row.refKind === "pedido" ? (
+                <>Registre a devolução para o caixa, o estoque e a taxa ficarem certos.</>
+              ) : (
+                <>
+                  Registre o estorno: sai <strong className="tabular-nums">{formatPrice(pendingReversal.refunded)}</strong> do caixa
+                  {pendingReversal.feeBack > 0 && (
+                    <>
+                      {" "}e a taxa de <strong className="tabular-nums">{formatPrice(pendingReversal.feeBack)}</strong> devolvida pelo Mercado Pago sai das despesas
+                    </>
+                  )}
+                  .
+                </>
+              )}
+            </span>
+          </p>
+          {row.refKind === "pedido" && !onRegister ? (
+            <Link href={row.href} className={`${btn.primary} min-h-10! px-3.5! text-sm`}>
+              Abrir a venda e registrar
+            </Link>
+          ) : (
+            <button type="button" onClick={register} disabled={busy} className={`${btn.primary} min-h-10! px-3.5! text-sm`}>
+              {busy ? "Registrando…" : row.refKind === "pedido" ? "Registrar a devolução" : "Registrar o estorno"}
+            </button>
+          )}
+        </div>
       )}
 
       {feeBack > 0 && (
@@ -345,11 +387,24 @@ export function MatchControl({
 export function CardCheck({ rows, data, className = "space-y-3 border-t border-line pt-3" }: { rows: SaleRow[]; data: AdminData; className?: string }) {
   const day = rows[0] ? dayOf(rows[0].at) : "";
   const machine = useMachinePayments(day, rows.map((r) => r.account));
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [seen, setSeen] = useState(readSeen);
   if (!rows.length) return null;
 
   // a sugestão considera as outras vendas do dia, para não sugerir o mesmo pagamento duas vezes
   const dayRows = salesOfDay(data, day);
   const state = matchState(dayRows, machine.payments, data.cardMatches);
+
+  // estorno ainda não registrado: a janela abre sozinha uma vez; depois, pelo botão do aviso
+  const pending = rows.filter((r) => state.isReversed(r) && !r.returned);
+  const dialogRow = (openKey ? pending.find((r) => r.key === openKey) : undefined) ?? pending.find((r) => !seen.includes(r.match!.mpPaymentId));
+  const payment = dialogRow && state.reversed.get(dialogRow.match!.mpPaymentId);
+  const info = dialogRow && payment ? reversalOf(dialogRow, payment) : undefined;
+  const order = dialogRow?.refKind === "pedido" ? data.orders.find((o) => o.id === dialogRow.refId) : undefined;
+  const closeDialog = () => {
+    if (info) setSeen(markSeen(info.paymentId));
+    setOpenKey(null);
+  };
   const retry = (
     <button type="button" onClick={machine.refresh} disabled={machine.refreshing} className={`${btn.secondary} min-h-10! px-3.5! text-sm`}>
       <RefreshCw className={`size-4 ${machine.refreshing ? "animate-spin" : ""}`} aria-hidden /> {machine.refreshing ? "Buscando…" : "Buscar de novo"}
@@ -381,12 +436,94 @@ export function CardCheck({ rows, data, className = "space-y-3 border-t border-l
               )}
             </span>
           </div>
-          <MatchControl row={row} state={state} loading={machine.loading} emptyAction={retry} />
+          <MatchControl row={row} state={state} loading={machine.loading} emptyAction={retry} onRegister={(r) => setOpenKey(r.key)} />
         </div>
       ))}
       {machine.errors.map((e) => (
         <p key={e} role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{e}</p>
       ))}
+      {dialogRow && info && (order ? (
+        <OrderReturnDialog key={info.paymentId} order={order} machineRefund={info} onClose={closeDialog} />
+      ) : dialogRow.refKind === "os" ? (
+        <ServiceReversalDialog key={info.paymentId} row={dialogRow} info={info} onClose={closeDialog} />
+      ) : null)}
+    </div>
+  );
+}
+
+/* ---------- Estorno: a janela que abre sozinha uma vez por estorno ---------- */
+
+const SEEN_KEY = "sc-estornos-avisados";
+
+function readSeen(): string[] {
+  try {
+    return typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+function markSeen(paymentId: string) {
+  const list = [...readSeen().filter((id) => id !== paymentId), paymentId].slice(-50);
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(list));
+  } catch {
+    /* sem localStorage: avisa de novo na próxima vez */
+  }
+  return list;
+}
+
+/** Estorno na maquininha de uma OS: um botão lança a saída e tira a taxa devolvida. */
+function ServiceReversalDialog({ row, info, onClose }: { row: SaleRow; info: ReturnType<typeof reversalOf>; onClose: () => void }) {
+  const action = useAction();
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const submit = async () => {
+    const ok = await action.run(() => adminActions.registerCardReversal(info.account, info.paymentId));
+    if (ok) onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="estorno-titulo">
+      <div className="absolute inset-0 animate-fade-in bg-black/60" onClick={onClose} aria-hidden />
+      <div className="relative w-full max-w-md space-y-4 rounded-t-2xl bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="estorno-titulo" className="flex items-center gap-2 text-lg font-bold">
+            <CreditCard className="size-5 text-red-700 dark:text-red-300" aria-hidden /> Estorno na maquininha
+          </h2>
+          <button ref={closeRef} type="button" onClick={onClose} className={`${iconBtn} -mt-2 -mr-2`} aria-label="Fechar sem registrar">
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+        <p>
+          A maquininha devolveu <strong className="tabular-nums">{formatPrice(info.refunded)}</strong> para o cartão do cliente ({row.title}). Quer
+          registrar o estorno agora?
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+          <li>
+            Sai <strong className="text-text tabular-nums">{formatPrice(info.refunded)}</strong> do caixa como “Devolução”.
+          </li>
+          {info.feeBack > 0 && (
+            <li>
+              A taxa de <strong className="text-text tabular-nums">{formatPrice(info.feeBack)}</strong> que o Mercado Pago devolveu sai das despesas.
+            </li>
+          )}
+        </ul>
+        {action.error && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className={`${btn.secondary} flex-1 sm:flex-none`}>Agora não</button>
+          <button type="button" onClick={submit} disabled={action.pending} className={`${btn.primary} flex-1`}>
+            {action.pending ? "Registrando…" : "Registrar o estorno"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -109,6 +109,28 @@ export async function refundMachineFee(account: string, paymentId: string): Prom
   }
 }
 
+/**
+ * Estorno na maquininha de uma OS, em um clique: lança a saída do valor devolvido
+ * e tira a taxa que o Mercado Pago devolveu (os dois conferidos lá antes).
+ */
+export async function registerMachineReversal(account: string, paymentId: string): Promise<{ error?: string }> {
+  try {
+    const supabase = await staffClient();
+    const p = await getMachinePayment(account, paymentId);
+    if (!p) return { error: "Esse pagamento não foi encontrado na maquininha." };
+    if (isActivePayment(p)) return { error: "Esse pagamento não foi estornado na maquininha." };
+    const { error } = await supabase.rpc("register_card_reversal", {
+      p_mp_payment_id: p.id,
+      p_refund: p.refunded || p.amount,
+      p_fee_refunded: p.feeRefunded,
+    });
+    if (error?.code === "PGRST202") return { error: "Falta rodar a migração 0014 no Supabase." };
+    return error ? { error: error.message } : {};
+  } catch (e) {
+    return { error: message(e) };
+  }
+}
+
 /** Desfaz a conferência: a taxa volta a ser a de antes. */
 export async function undoMachineMatch(paymentId: string): Promise<{ error?: string }> {
   try {

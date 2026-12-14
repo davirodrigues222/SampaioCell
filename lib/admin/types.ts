@@ -79,6 +79,8 @@ export type CardMatch = {
   fee: number;
   /** Parte da taxa que o Mercado Pago devolveu no estorno (já tirada do caixa). */
   feeRefunded: number;
+  /** OS: lançamento da saída do estorno no caixa (o estorno já foi registrado). */
+  reversalEntry?: string;
   label?: string;
   at: string;
   by: string;
