@@ -142,7 +142,7 @@ export function OrderReturnDialog({ order, onClose }: { order: Order; onClose: (
 
           <Field
             label="Valor devolvido ao cliente"
-            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}${order.fee ? " A taxa da maquininha não volta: a operadora fica com ela." : ""}`}
+            hint={`Sai do caixa como "Devolução". Coloque 0 se for só troca, sem dinheiro de volta.${order.shipping ? ` O frete (${formatPrice(order.shipping)}) não entra na conta; some se for devolver.` : ""}${order.fee ? " A taxa da maquininha só volta se o estorno for feito na própria maquininha do Mercado Pago (aí use “Tirar a taxa do caixa” na conferência da venda)." : ""}`}
           >
             <input
               inputMode="decimal"

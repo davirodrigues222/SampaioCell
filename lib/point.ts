@@ -56,6 +56,8 @@ export type MachinePayment = {
   status: "aprovada" | "estornada" | "cancelada" | "contestada";
   /** Quanto já foi devolvido ao cliente (estorno parcial deixa a venda "aprovada"). */
   refunded: number;
+  /** Quanto das taxas o Mercado Pago devolveu à loja por causa do estorno. */
+  feeRefunded: number;
 };
 
 const STATUS: Record<string, MachinePayment["status"]> = {
@@ -89,6 +91,13 @@ function toMachinePayment(x: any, account: string): MachinePayment | null {
     label: brand ? `${kind} · ${brand.charAt(0).toUpperCase()}${brand.slice(1)}` : kind,
     status,
     refunded: Number(x.transaction_amount_refunded ?? 0),
+    // charges_details traz todas as taxas (inclusive a de antecipação), com o que voltou de cada uma
+    feeRefunded:
+      Math.round(
+        (x.charges_details ?? [])
+          .filter((c: any) => c?.type === "fee")
+          .reduce((s: number, c: any) => s + Number(c?.amounts?.refunded ?? 0), 0) * 100,
+      ) / 100,
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

@@ -236,6 +236,13 @@ export function MatchControl({
     ).finally(() => setBusy(false));
   };
 
+  const feeBack = reversedPayment && row.match ? Math.round((Math.min(reversedPayment.feeRefunded, row.match.fee) - row.match.feeRefunded) * 100) / 100 : 0;
+  const refundFee = () => {
+    if (!row.match) return;
+    setBusy(true);
+    void runOrAlert(() => adminActions.refundCardFee(row.match!.account, row.match!.mpPaymentId)).finally(() => setBusy(false));
+  };
+
   const undo = () => {
     if (!row.match || !window.confirm(`Desfazer a conferência de ${row.title}? A taxa volta a ser a cadastrada.`)) return;
     setBusy(true);
@@ -261,6 +268,20 @@ export function MatchControl({
         </p>
       )}
 
+      {feeBack > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
+          <span>
+            No estorno, o Mercado Pago devolveu <strong className="tabular-nums">{formatPrice(feeBack)}</strong> de taxa.
+          </span>
+          <button type="button" onClick={refundFee} disabled={busy} className={`${btn.secondary} min-h-10! px-3.5! text-sm`}>
+            Tirar a taxa do caixa
+          </button>
+        </div>
+      )}
+      {row.match && row.match.feeRefunded > 0 && (
+        <p className="text-sm text-muted tabular-nums">Taxa devolvida pelo Mercado Pago no estorno: {formatPrice(row.match.feeRefunded)} (já tirada do caixa).</p>
+      )}
+
       {row.match ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
           <span className="flex items-start gap-2">
@@ -272,9 +293,11 @@ export function MatchControl({
               {row.match.mpAmount > row.charged + 0.05 && ` (cliente pagou ${formatPrice(row.match.mpAmount)} com juros)`}
             </span>
           </span>
-          <button type="button" onClick={undo} disabled={busy} className={`${btn.ghost} min-h-10! px-3! text-sm`}>
-            <Undo2 className="size-4" aria-hidden /> Desfazer
-          </button>
+          {row.match.feeRefunded === 0 && (
+            <button type="button" onClick={undo} disabled={busy} className={`${btn.ghost} min-h-10! px-3! text-sm`}>
+              <Undo2 className="size-4" aria-hidden /> Desfazer
+            </button>
+          )}
         </div>
       ) : loading ? (
         <p className="text-sm text-muted">Buscando as vendas da maquininha…</p>

@@ -81,6 +81,20 @@ export async function confirmMachineMatch(input: {
   }
 }
 
+/** Estorno na maquininha: tira do caixa a taxa que o Mercado Pago devolveu (conferida lá antes). */
+export async function refundMachineFee(account: string, paymentId: string): Promise<{ error?: string }> {
+  try {
+    const supabase = await staffClient();
+    const p = await getMachinePayment(account, paymentId);
+    if (!p) return { error: "Esse pagamento não foi encontrado na maquininha." };
+    if (p.feeRefunded <= 0) return { error: "O Mercado Pago ainda não devolveu a taxa desta venda. Tente de novo mais tarde." };
+    const { error } = await supabase.rpc("refund_card_fee", { p_mp_payment_id: p.id, p_fee_refunded: p.feeRefunded });
+    return error ? { error: error.message } : {};
+  } catch (e) {
+    return { error: message(e) };
+  }
+}
+
 /** Desfaz a conferência: a taxa volta a ser a de antes. */
 export async function undoMachineMatch(paymentId: string): Promise<{ error?: string }> {
   try {

@@ -7,7 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { refreshCatalog } from "@/app/admin/actions";
-import { confirmMachineMatch, undoMachineMatch } from "@/app/admin/maquininha/actions";
+import { confirmMachineMatch, refundMachineFee, undoMachineMatch } from "@/app/admin/maquininha/actions";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { shrinkImage } from "./image";
 import type {
@@ -115,6 +115,7 @@ function toCardMatch(r: any): CardMatch {
     mpAmount: Number(r.mp_amount),
     net: Number(r.net),
     fee: Number(r.fee),
+    feeRefunded: Number(r.fee_refunded ?? 0),
     label: r.label ?? undefined,
     at: r.created_at,
     by: r.created_by,
@@ -510,6 +511,13 @@ export const adminActions = {
   /** Conferência da maquininha: liga a venda ao pagamento real (o servidor busca no Mercado Pago). */
   async confirmCardMatch(input: { refKind: "pedido" | "os"; refId: string; line: number; account: string; paymentId: string }) {
     const { error } = await confirmMachineMatch(input);
+    if (error) throw new Error(error);
+    await reloadAdminData();
+  },
+
+  /** Estorno na maquininha: tira do caixa a taxa que o Mercado Pago devolveu. */
+  async refundCardFee(account: string, paymentId: string) {
+    const { error } = await refundMachineFee(account, paymentId);
     if (error) throw new Error(error);
     await reloadAdminData();
   },

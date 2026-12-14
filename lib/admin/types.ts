@@ -77,6 +77,8 @@ export type CardMatch = {
   net: number;
   /** Taxa real para a loja. */
   fee: number;
+  /** Parte da taxa que o Mercado Pago devolveu no estorno (já tirada do caixa). */
+  feeRefunded: number;
   label?: string;
   at: string;
   by: string;
