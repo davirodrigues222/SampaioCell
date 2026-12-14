@@ -10,6 +10,7 @@ import { RefreshCw } from "lucide-react";
 import { setMachineMode } from "@/app/admin/maquininha/actions";
 import type { Terminal } from "@/lib/point";
 import { reloadTerminals, useTerminals } from "./point-charge";
+import { alertDialog, confirmDialog } from "./dialogs";
 import { Badge, btn, iconBtn } from "./ui";
 
 export function TerminalList() {
@@ -20,15 +21,24 @@ export function TerminalList() {
 
   const toggle = async (t: Terminal) => {
     const mode = t.mode === "PDV" ? "STANDALONE" : "PDV";
-    const text =
+    const sure = await confirmDialog(
       mode === "PDV"
-        ? `Ligar a ${t.model} ao sistema? Depois de reiniciar, ela só cobra o que o sistema mandar (não dá para digitar venda nela).`
-        : `Voltar a ${t.model} ao modo normal? Depois de reiniciar, vocês digitam a venda nela e conferem no sistema.`;
-    if (!confirm(text)) return;
+        ? {
+            title: `Ligar a ${t.model} ao sistema?`,
+            message: "Depois de reiniciar, ela só cobra o que o sistema mandar (não dá para digitar venda nela).",
+            confirmLabel: "Ligar ao sistema",
+          }
+        : {
+            title: `Voltar a ${t.model} ao modo normal?`,
+            message: "Depois de reiniciar, vocês digitam a venda nela e conferem no sistema.",
+            confirmLabel: "Voltar ao modo normal",
+          },
+    );
+    if (!sure) return;
     setBusy(t.id);
     const r = await setMachineMode(t.account, t.id, mode).catch(() => ({ error: "Não deu para falar com o servidor." }));
     setBusy("");
-    if (r.error) return alert(r.error);
+    if (r.error) return void alertDialog(r.error);
     setRestart((p) => ({ ...p, [t.id]: mode }));
     void reloadTerminals();
   };

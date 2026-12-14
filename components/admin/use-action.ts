@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { errorMessage } from "@/lib/admin/store";
+import { alertDialog } from "./dialogs";
 
 /**
  * Roda uma ação do banco controlando "salvando…" e a mensagem de erro.
@@ -34,7 +35,7 @@ export async function runOrAlert(fn: () => Promise<unknown>) {
     await fn();
     return true;
   } catch (e) {
-    alert(errorMessage(e));
+    await alertDialog(errorMessage(e));
     return false;
   }
 }

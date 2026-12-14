@@ -6,6 +6,7 @@ import { formatPrice } from "@/lib/format";
 import { adminActions, orderTotal } from "@/lib/admin/store";
 import type { Order } from "@/lib/admin/types";
 import { useAction } from "./use-action";
+import { alertDialog } from "./dialogs";
 import { Field, btn, iconBtn, inputClass, textareaClass } from "./ui";
 
 const reasons = ["Produto com defeito", "Cliente desistiu", "Produto errado / não serviu", "Outro motivo"] as const;
@@ -80,7 +81,9 @@ export function OrderReturnDialog({ order, machineRefund, onClose }: { order: Or
         try {
           await adminActions.refundCardFee(machineRefund.account, machineRefund.paymentId);
         } catch (e) {
-          window.alert(`A devolução foi registrada, mas a taxa não saiu das despesas (${e instanceof Error ? e.message : e}). Use “Tirar a taxa do caixa” na conferência da venda.`);
+          await alertDialog(
+            `A devolução foi registrada, mas a taxa não saiu das despesas (${e instanceof Error ? e.message : e}). Use “Tirar a taxa do caixa” na conferência da venda.`,
+          );
         }
       }
     });

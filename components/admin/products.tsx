@@ -10,6 +10,7 @@ import { adminActions, useAdminData } from "@/lib/admin/store";
 import { useAction } from "./use-action";
 import type { AdminProduct } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
+import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, EmptyState, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 /* ---------- Lista ---------- */
@@ -233,7 +234,13 @@ export function ProductForm({ id }: { id?: string }) {
               className={`${btn.danger} sm:mr-auto`}
               disabled={action.pending}
               onClick={async () => {
-                if (!confirm(`Apagar "${product.name}"? Para só tirar do site, desmarque "Aparece no site".`)) return;
+                const sure = await confirmDialog({
+                  title: `Apagar "${product.name}"?`,
+                  message: "Para só tirar do site, desmarque “Aparece no site”.",
+                  confirmLabel: "Apagar",
+                  danger: true,
+                });
+                if (!sure) return;
                 if (await action.run(() => adminActions.deleteProduct(product.id))) router.push("/admin/produtos");
               }}
             >

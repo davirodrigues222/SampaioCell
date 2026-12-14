@@ -11,6 +11,7 @@ import { FeeAdjust } from "./payment-lines";
 import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-charge";
 import { ProductPicker, type PickedLine } from "./product-picker";
 import { useAction } from "./use-action";
+import { confirmDialog } from "./dialogs";
 import { AdminLoading, Card, EmptyState, Field, PageTitle, btn, iconBtn, inputClass, textareaClass } from "./ui";
 
 const parseMoney = (s: string) => (s.trim() ? Number(s.replace(/\./g, "").replace(",", ".")) : 0);
@@ -281,8 +282,15 @@ export function NewCounterSale() {
                 <button
                   type="button"
                   disabled={action.pending}
-                  onClick={() => {
-                    if (validate() && confirm("Registrar a venda SEM cobrar na maquininha? Use só se o cliente já pagou de outro jeito.")) {
+                  onClick={async () => {
+                    if (
+                      validate() &&
+                      (await confirmDialog({
+                        title: "Registrar sem cobrar na maquininha?",
+                        message: "Use só se o cliente já pagou de outro jeito (outra maquininha, Pix...).",
+                        confirmLabel: "Registrar sem cobrar",
+                      }))
+                    ) {
                       void action.run(async () => {
                         const id = await adminActions.createCounterSale({
                           items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),

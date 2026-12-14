@@ -8,6 +8,7 @@ import { paymentKind } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import type { PaymentKind, PaymentSetting } from "@/lib/admin/types";
 import { useAction } from "./use-action";
+import { confirmDialog } from "./dialogs";
 import { Card, EmptyState, Field, btn, iconBtn, inputClass } from "./ui";
 
 const kindIcon: Record<PaymentKind, LucideIcon> = { dinheiro: Banknote, pix: QrCode, cartao: CreditCard, outro: Wallet };
@@ -140,7 +141,14 @@ function PaymentEditor({ method, onClose }: { method: PaymentSetting | null; onC
   };
 
   const remove = async () => {
-    if (!method || !confirm(`Apagar "${method.name}"? As vendas antigas continuam mostrando essa forma de pagamento.`)) return;
+    if (!method) return;
+    const sure = await confirmDialog({
+      title: `Apagar "${method.name}"?`,
+      message: "As vendas antigas continuam mostrando essa forma de pagamento.",
+      confirmLabel: "Apagar",
+      danger: true,
+    });
+    if (!sure) return;
     const ok = await action.run(() => adminActions.deletePaymentMethod(method.id));
     if (ok) onClose();
   };

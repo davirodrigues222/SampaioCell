@@ -7,6 +7,7 @@ import { moneyInput, parseMoney } from "@/lib/admin/format";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import type { RepairService } from "@/lib/admin/types";
 import { useAction } from "./use-action";
+import { confirmDialog } from "./dialogs";
 import { Badge, Card, EmptyState, Field, btn, inputClass } from "./ui";
 
 /** Configurações: serviços da assistência, com preço e garantia sugeridos na Nova OS. */
@@ -71,7 +72,14 @@ function ServiceEditor({ service, onClose }: { service?: RepairService; onClose:
   };
 
   const remove = async () => {
-    if (!service || !confirm(`Apagar "${service.name}"? As OS antigas continuam com o nome dele.`)) return;
+    if (!service) return;
+    const sure = await confirmDialog({
+      title: `Apagar "${service.name}"?`,
+      message: "As OS antigas continuam com o nome dele.",
+      confirmLabel: "Apagar",
+      danger: true,
+    });
+    if (!sure) return;
     if (await action.run(() => adminActions.deleteRepairService(service.id))) onClose();
   };
 

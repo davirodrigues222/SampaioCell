@@ -11,6 +11,7 @@ import { runOrAlert, useAction } from "./use-action";
 import { OrderReturnDialog } from "./order-return";
 import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
 import { CardCheck, orderRows } from "./card-check";
+import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertos" | "aguardando" | OrderStatus | "todos";
@@ -208,10 +209,21 @@ export function OrderDetail({ id }: { id: string }) {
               type="button"
               className={btn.danger}
               disabled={action.pending}
-              onClick={() =>
-                confirm(`Cancelar o pedido #${order.number}?${order.stockTaken ? " Os itens voltam para o estoque." : ""}${order.mpPaymentId && order.paid ? " ATENÇÃO: ele foi pago online. O dinheiro NÃO volta sozinho: devolva pelo aplicativo do Mercado Pago." : ""}`) &&
-                action.run(() => adminActions.setOrderStatus(order.id, "cancelado"))
-              }
+              onClick={async () => {
+                const ok = await confirmDialog({
+                  title: `Cancelar o pedido #${order.number}?`,
+                  message: [
+                    order.stockTaken && "Os itens voltam para o estoque.",
+                    order.mpPaymentId && order.paid && "Atenção: ele foi pago online. O dinheiro NÃO volta sozinho: devolva pelo aplicativo do Mercado Pago.",
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                  confirmLabel: "Cancelar o pedido",
+                  cancelLabel: "Voltar",
+                  danger: true,
+                });
+                if (ok) await action.run(() => adminActions.setOrderStatus(order.id, "cancelado"));
+              }}
             >
               <Ban className="size-4" aria-hidden /> Cancelar
             </button>

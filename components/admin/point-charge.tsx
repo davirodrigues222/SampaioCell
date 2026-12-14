@@ -12,6 +12,7 @@ import { cancelPointCharge, checkPointCharge, pointTerminals, startPointCharge }
 import { formatPrice } from "@/lib/format";
 import type { PaymentSetting } from "@/lib/admin/types";
 import type { Terminal } from "@/lib/point";
+import { alertDialog } from "./dialogs";
 import { btn, iconBtn } from "./ui";
 
 /* ---------- Maquininhas (com o modo de cada uma) ---------- */
@@ -198,7 +199,7 @@ export function PointChargeDialog({
     const r = await cancelPointCharge(phase.account, phase.orderId).catch(() => ({ error: "Não deu para falar com o servidor." }));
     if (r.error) {
       setPhase((p) => (p.step === "waiting" ? { ...p, canceling: false } : p));
-      alert(`${r.error}\n\nSe a cobrança continuar na maquininha, cancele por lá.`);
+      void alertDialog(`${r.error}\n\nSe a cobrança continuar na maquininha, cancele por lá.`, "Não deu para cancelar");
     }
     // o resultado (cancelada ou, se o cliente já pagou, aprovada) chega pelo acompanhamento
   };

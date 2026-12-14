@@ -6,6 +6,7 @@ import { Camera, ImagePlus, X } from "lucide-react";
 import { errorMessage } from "@/lib/admin/store";
 import { MAX_PHOTOS, deleteServicePhoto, listServicePhotos, uploadServicePhotos, type ServicePhoto } from "@/lib/admin/service-photos";
 import { runOrAlert } from "./use-action";
+import { confirmDialog } from "./dialogs";
 import { btn } from "./ui";
 
 export type PickedPhoto = { id: string; file: File; url: string };
@@ -119,7 +120,7 @@ export function PhotoGallery({ serviceOrderId }: { serviceOrderId: string }) {
   };
 
   const remove = async (path: string) => {
-    if (!confirm("Apagar esta foto?")) return;
+    if (!(await confirmDialog({ title: "Apagar esta foto?", confirmLabel: "Apagar", danger: true }))) return;
     if (await runOrAlert(() => deleteServicePhoto(path))) await load();
   };
 

@@ -29,6 +29,7 @@ import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-char
 import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
+import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type Filter = "abertas" | ServiceStatus | "todas";
@@ -385,7 +386,7 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
     }
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     let confirmed: Confirmed | undefined;
     let items: PayItem[] = [];
@@ -399,7 +400,11 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
     if (
       so.approval === "aguardando" &&
       needsApproval.includes(choice) &&
-      !confirm(`O orçamento desta OS ainda não foi aprovado pelo cliente. Mudar para "${serviceStatus[choice].label}" mesmo assim?`)
+      !(await confirmDialog({
+        title: "Orçamento não aprovado",
+        message: `O cliente ainda não aprovou o orçamento desta OS. Mudar para "${serviceStatus[choice].label}" mesmo assim?`,
+        confirmLabel: "Mudar mesmo assim",
+      }))
     ) {
       return;
     }

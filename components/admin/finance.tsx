@@ -10,6 +10,7 @@ import { financeCategories } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import type { FinanceEntry, FinanceType } from "@/lib/admin/types";
 import { AdminLoading, Card, EmptyState, Field, FilterPills, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
+import { confirmDialog } from "./dialogs";
 import { runOrAlert, useAction } from "./use-action";
 
 function shiftMonth(key: string, by: number) {
@@ -122,10 +123,15 @@ function EntryRow({ entry: f }: { entry: FinanceEntry }) {
       {!f.ref && (
         <button
           type="button"
-          onClick={() =>
-            confirm(`Apagar o lançamento "${f.description}"?${f.items?.length ? " Os produtos voltam para o estoque." : ""}`) &&
-            runOrAlert(() => adminActions.deleteFinanceEntry(f.id))
-          }
+          onClick={async () => {
+            const ok = await confirmDialog({
+              title: "Apagar o lançamento?",
+              message: `"${f.description}"${f.items?.length ? "\nOs produtos voltam para o estoque." : ""}`,
+              confirmLabel: "Apagar",
+              danger: true,
+            });
+            if (ok) await runOrAlert(() => adminActions.deleteFinanceEntry(f.id));
+          }}
           className="pressable -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-500/10 hover:text-red-700"
           aria-label={`Apagar ${f.description}`}
         >

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { DialogHost } from "@/components/admin/dialogs";
 import { AdminLoading } from "@/components/admin/ui";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
       }
     >
       <AdminShell>{children}</AdminShell>
+      <DialogHost />
     </Suspense>
   );
 }

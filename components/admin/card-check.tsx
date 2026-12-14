@@ -15,6 +15,7 @@ import { adminActions, orderTotal } from "@/lib/admin/store";
 import type { AdminData, CardMatch, Order, ServiceOrder } from "@/lib/admin/types";
 import type { MachinePayment } from "@/lib/point";
 import { OrderReturnDialog } from "./order-return";
+import { confirmDialog } from "./dialogs";
 import { runOrAlert, useAction } from "./use-action";
 import { Badge, btn, iconBtn, inputClass } from "./ui";
 
@@ -53,6 +54,9 @@ const matchOf = (data: AdminData, refKind: "pedido" | "os", refId: string, line:
 export function orderRows(data: AdminData, o: Order): SaleRow[] {
   if (o.channel !== "balcao" || o.status === "cancelado") return [];
   const match = matchOf(data, "pedido", o.id, 0);
+  const returned = o.status === "devolvido" || !!o.returnInfo;
+  // devolvida antes de conferir: não tem mais o que conferir
+  if (returned && !match) return [];
   const account = match?.account ?? accountOf(data, o.paymentMethodId);
   if (!account) return [];
   return [
@@ -69,7 +73,7 @@ export function orderRows(data: AdminData, o: Order): SaleRow[] {
       fee: o.fee,
       account,
       match,
-      returned: o.status === "devolvido" || !!o.returnInfo,
+      returned,
     },
   ];
 }
@@ -237,6 +241,7 @@ export function MatchControl({
   emptyAction?: React.ReactNode;
 }) {
   const [picked, setPicked] = useState("");
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const suggested = state.suggestions.get(row.key) ?? "";
   const options = state.free
@@ -269,8 +274,15 @@ export function MatchControl({
     void runOrAlert(() => adminActions.refundCardFee(row.match!.account, row.match!.mpPaymentId)).finally(() => setBusy(false));
   };
 
-  const undo = () => {
-    if (!row.match || !window.confirm(`Desfazer a conferência de ${row.title}? A taxa volta a ser a cadastrada.`)) return;
+  const undo = async () => {
+    if (!row.match) return;
+    const sure = await confirmDialog({
+      title: "Desfazer a conferência?",
+      message: `${row.title}: a taxa volta a ser a cadastrada (${formatPrice(row.fee)}).`,
+      confirmLabel: "Desfazer",
+      danger: true,
+    });
+    if (!sure) return;
     setBusy(true);
     void runOrAlert(() => adminActions.undoCardMatch(row.match!.mpPaymentId)).finally(() => setBusy(false));
   };
@@ -313,40 +325,55 @@ export function MatchControl({
       {feeBack > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
           <span>
-            No estorno, o Mercado Pago devolveu <strong className="tabular-nums">{formatPrice(feeBack)}</strong> de taxa.
+            O Mercado Pago devolveu <strong className="tabular-nums">{formatPrice(feeBack)}</strong> de taxa no estorno.
           </span>
           <button type="button" onClick={refundFee} disabled={busy} className={`${btn.secondary} min-h-10! px-3.5! text-sm`}>
             Tirar a taxa do caixa
           </button>
         </div>
       )}
-      {row.match && row.match.feeRefunded > 0 && (
-        <p className="text-sm text-muted tabular-nums">Taxa devolvida pelo Mercado Pago no estorno: {formatPrice(row.match.feeRefunded)} (já tirada do caixa).</p>
-      )}
 
       {row.match ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
-          <span className="flex items-start gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />
-            <span className="tabular-nums">
-              Maquininha às {timeOf(row.match.paidAt)}
-              {row.match.label ? ` · ${row.match.label}` : ""} · taxa real <strong>{formatPrice(row.match.fee)}</strong> · caiu{" "}
-              <strong>{formatPrice(row.match.net)}</strong>
-              {row.match.mpAmount > row.charged + 0.05 && ` (cliente pagou ${formatPrice(row.match.mpAmount)} com juros)`}
-            </span>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />
+          <span className="tabular-nums text-muted">
+            {timeOf(row.match.paidAt)}
+            {row.match.label ? ` · ${row.match.label}` : ""} · taxa real <strong className="text-text">{formatPrice(row.match.fee)}</strong>
+            {row.match.mpAmount > row.charged + 0.05 && ` · cliente pagou ${formatPrice(row.match.mpAmount)} com juros`}
+            {row.match.feeRefunded > 0 && ` · ${formatPrice(row.match.feeRefunded)} de taxa devolvida no estorno`}
           </span>
           {row.match.feeRefunded === 0 && (
-            <button type="button" onClick={undo} disabled={busy} className={`${btn.ghost} min-h-10! px-3! text-sm`}>
-              <Undo2 className="size-4" aria-hidden /> Desfazer
+            <button type="button" onClick={undo} disabled={busy} className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-muted hover:bg-text/5 hover:text-text">
+              <Undo2 className="size-3.5" aria-hidden /> Desfazer
             </button>
           )}
-        </div>
+        </p>
       ) : loading ? (
-        <p className="text-sm text-muted">Buscando as vendas da maquininha…</p>
+        <p className="text-sm text-muted">Buscando na maquininha…</p>
       ) : options.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-          <span>Nenhuma venda da maquininha com esse valor neste dia. A taxa continua a cadastrada ({formatPrice(row.fee)}).</span>
+          <span>Não achei esta venda na maquininha. A taxa fica a cadastrada.</span>
           {emptyAction}
+        </div>
+      ) : chosen && !choosing ? (
+        <div className="space-y-2 rounded-xl bg-text/5 px-3 py-2.5 text-sm">
+          <p className="tabular-nums">
+            <span className="text-muted">Achei na maquininha:</span> {timeOf(chosen.paidAt)} · {chosen.label} · {formatPrice(chosen.amount)}
+            <span className="block text-muted">
+              Taxa real <strong className="text-text">{formatPrice(Math.max(Math.round((row.charged - chosen.net) * 100) / 100, 0))}</strong> (cadastrada{" "}
+              {formatPrice(row.fee)})
+            </span>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={confirm} disabled={busy} className={`${btn.primary} min-h-10! px-4! text-sm`}>
+              {busy ? "Conferindo…" : "É essa, confirmar"}
+            </button>
+            {options.length > 1 && (
+              <button type="button" onClick={() => setChoosing(true)} className={`${btn.ghost} min-h-10! px-3! text-sm`}>
+                Escolher outra
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
@@ -366,13 +393,6 @@ export function MatchControl({
           <button type="button" onClick={confirm} disabled={!chosen || busy} className={`${btn.primary} min-h-11!`}>
             {busy ? "Conferindo…" : "Confirmar"}
           </button>
-          {chosen && (
-            <p className="w-full text-sm text-muted tabular-nums">
-              Taxa cadastrada {formatPrice(row.fee)} → taxa real{" "}
-              <strong className="text-text">{formatPrice(Math.max(Math.round((row.charged - chosen.net) * 100) / 100, 0))}</strong>
-              {chosen.id === suggested && !picked ? " · sugerido pelo valor e horário" : ""}
-            </p>
-          )}
         </div>
       )}
     </div>
@@ -405,19 +425,14 @@ export function CardCheck({ rows, data, className = "space-y-3 border-t border-l
     if (info) setSeen(markSeen(info.paymentId));
     setOpenKey(null);
   };
-  const retry = (
-    <button type="button" onClick={machine.refresh} disabled={machine.refreshing} className={`${btn.secondary} min-h-10! px-3.5! text-sm`}>
-      <RefreshCw className={`size-4 ${machine.refreshing ? "animate-spin" : ""}`} aria-hidden /> {machine.refreshing ? "Buscando…" : "Buscar de novo"}
-    </button>
-  );
 
   return (
     <div className={className}>
       {rows.map((row, i) => (
-        <div key={row.key} className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold">
-              Conferência da maquininha
+        <div key={row.key} className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 truncate font-semibold">
+              Conferência
               {rows.length > 1 && <span className="font-normal text-muted"> · {row.label}</span>}
             </p>
             <span className="flex items-center gap-1">
@@ -436,7 +451,7 @@ export function CardCheck({ rows, data, className = "space-y-3 border-t border-l
               )}
             </span>
           </div>
-          <MatchControl row={row} state={state} loading={machine.loading} emptyAction={retry} onRegister={(r) => setOpenKey(r.key)} />
+          <MatchControl row={row} state={state} loading={machine.loading} onRegister={(r) => setOpenKey(r.key)} />
         </div>
       ))}
       {machine.errors.map((e) => (
