@@ -1,6 +1,6 @@
 "use server";
 
-import { getMachinePayment, listMachinePayments, pointAccounts, type MachinePayment } from "@/lib/point";
+import { getMachinePayment, isActivePayment, listMachinePayments, pointAccounts, type MachinePayment } from "@/lib/point";
 import { supabaseServer } from "@/lib/supabase/server";
 
 /**
@@ -64,7 +64,11 @@ export async function confirmMachineMatch(input: {
   try {
     const supabase = await staffClient();
     const p = await getMachinePayment(input.account, input.paymentId);
-    if (!p) return { error: "Esse pagamento não foi encontrado na maquininha (ou não foi aprovado)." };
+    if (!p) return { error: "Esse pagamento não foi encontrado na maquininha." };
+    if (!isActivePayment(p)) {
+      const what = { aprovada: "foi estornado em parte", estornada: "foi estornado", cancelada: "foi cancelado", contestada: "está em contestação" }[p.status];
+      return { error: `Esse pagamento ${what} na maquininha: não dá para conferir com ele.` };
+    }
     const { error } = await supabase.rpc("confirm_card_match", {
       p_ref_kind: input.refKind,
       p_ref_id: input.refId,

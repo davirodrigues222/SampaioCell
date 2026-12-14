@@ -40,6 +40,8 @@ type SaleRow = {
   fee: number;
   account: string;
   match?: CardMatch;
+  /** A devolução já foi registrada no sistema (venda devolvida). */
+  returned?: boolean;
 };
 
 function salesOfDay(data: AdminData, day: string): SaleRow[] {
@@ -66,6 +68,7 @@ function salesOfDay(data: AdminData, day: string): SaleRow[] {
       fee: o.fee,
       account,
       match,
+      returned: o.status === "devolvido" || !!o.returnInfo,
     });
   }
 
@@ -93,6 +96,17 @@ function salesOfDay(data: AdminData, day: string): SaleRow[] {
     });
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Ainda vale como venda (aprovada e sem estorno). Mesma regra de lib/point.ts. */
+const isActive = (p: MachinePayment) => p.status === "aprovada" && p.refunded === 0;
+
+/** O que aconteceu com uma venda conferida que foi desfeita na maquininha. */
+function reversal(p: MachinePayment) {
+  if (p.status === "estornada") return `Estornada na maquininha (${formatPrice(p.refunded || p.amount)} devolvido ao cliente)`;
+  if (p.status === "cancelada") return "Cancelada na maquininha";
+  if (p.status === "contestada") return "Contestada pelo cliente no banco (chargeback)";
+  return `Estornada em parte na maquininha (${formatPrice(p.refunded)} devolvido ao cliente)`;
 }
 
 /** A maquininha pode ter cobrado a mais (juros pagos pelo cliente), nunca a menos. */
@@ -146,11 +160,15 @@ export function CardReconciliation() {
   const rows = salesOfDay(data, day);
   const used = new Set(data.cardMatches.map((m) => m.mpPaymentId));
   const payments = result?.day === day ? result.payments : [];
-  const free = payments.filter((p) => !used.has(p.id));
+  const free = payments.filter((p) => isActive(p) && !used.has(p.id));
+  // vendas já conferidas que depois foram desfeitas na maquininha
+  const reversed = new Map(payments.filter((p) => used.has(p.id) && !isActive(p)).map((p) => [p.id, p]));
   const suggestions = suggest(rows, free);
   const claimed = new Set([...suggestions.values(), ...Object.values(picked)]);
   const orphans = free.filter((p) => !claimed.has(p.id));
   const pending = rows.filter((r) => !r.match).length;
+  const isReversed = (row: SaleRow) => !!row.match && reversed.has(row.match.mpPaymentId);
+  const alerts = rows.filter((r) => isReversed(r) && !r.returned).length;
 
   const confirm = (row: SaleRow, paymentId: string) => {
     const p = payments.find((x) => x.id === paymentId);
@@ -209,7 +227,14 @@ export function CardReconciliation() {
 
           <Card
             title="Vendas no cartão"
-            action={rows.length > 0 && <Badge tone={pending ? "warning" : "success"}>{pending ? `${pending} a conferir` : "Tudo conferido"}</Badge>}
+            action={
+              rows.length > 0 &&
+              (alerts ? (
+                <Badge tone="danger">{alerts === 1 ? "1 estorno" : `${alerts} estornos`}</Badge>
+              ) : (
+                <Badge tone={pending ? "warning" : "success"}>{pending ? `${pending} a conferir` : "Tudo conferido"}</Badge>
+              ))
+            }
           >
             {rows.length === 0 ? (
               <EmptyState icon={CreditCard} title="Nenhuma venda no cartão lançada no sistema neste dia" text="Vendas no balcão e OS entregues pagas na maquininha aparecem aqui." />
@@ -229,10 +254,41 @@ export function CardReconciliation() {
                         </div>
                         <div className="text-right">
                           <p className="font-semibold tabular-nums">{formatPrice(row.charged)}</p>
-                          {row.match ? <Badge tone="success">Conferido</Badge> : <Badge tone="warning">A conferir</Badge>}
+                          {row.match ? (
+                            !isReversed(row) ? (
+                              <Badge tone="success">Conferido</Badge>
+                            ) : row.returned ? (
+                              <Badge tone="neutral">Estornada e devolvida</Badge>
+                            ) : (
+                              <Badge tone="danger">Estornada</Badge>
+                            )
+                          ) : (
+                            <Badge tone="warning">A conferir</Badge>
+                          )}
                         </div>
                       </div>
 
+                      {isReversed(row) && !row.returned && (
+                        <p role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" aria-hidden />
+                          <span>
+                            <strong>{reversal(reversed.get(row.match!.mpPaymentId)!)}.</strong>{" "}
+                            {row.refKind === "pedido" ? (
+                              <>
+                                Registre a devolução{" "}
+                                <Link href={row.href} className="font-semibold underline underline-offset-2">na venda</Link> para o caixa e o
+                                estoque ficarem certos.
+                              </>
+                            ) : (
+                              <>
+                                Lance o valor devolvido como saída no{" "}
+                                <Link href="/admin/financeiro" className="font-semibold underline underline-offset-2">Financeiro</Link> para o caixa
+                                ficar certo.
+                              </>
+                            )}
+                          </span>
+                        </p>
+                      )}
                       {row.match ? (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
                           <span className="flex items-start gap-2">

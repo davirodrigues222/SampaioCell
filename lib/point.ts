@@ -52,12 +52,29 @@ export type MachinePayment = {
   type: "debito" | "credito" | "outro";
   /** Ex.: "Crédito 3x · Master". */
   label: string;
+  /** "aprovada" ou desfeita depois (estorno, cancelamento, contestação). */
+  status: "aprovada" | "estornada" | "cancelada" | "contestada";
+  /** Quanto já foi devolvido ao cliente (estorno parcial deixa a venda "aprovada"). */
+  refunded: number;
 };
+
+const STATUS: Record<string, MachinePayment["status"]> = {
+  approved: "aprovada",
+  refunded: "estornada",
+  cancelled: "cancelada",
+  charged_back: "contestada",
+  in_mediation: "contestada",
+};
+
+/** Ainda vale como venda (aprovada e sem estorno). */
+export const isActivePayment = (p: Pick<MachinePayment, "status" | "refunded">) => p.status === "aprovada" && p.refunded === 0;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- resposta crua do Mercado Pago */
 function toMachinePayment(x: any, account: string): MachinePayment | null {
-  if (x?.point_of_interaction?.type !== "POINT" || x.status !== "approved") return null;
-  const type = x.payment_type_id === "debit_card" ? "debito" : x.payment_type_id === "credit_card" ? "credito" : "outro";
+  const status = STATUS[x?.status];
+  if (x?.point_of_interaction?.type !== "POINT" || !status) return null;
+  // cartão pré-pago (vários débitos de banco digital) passa como débito na maquininha
+  const type = x.payment_type_id === "debit_card" || x.payment_type_id === "prepaid_card" ? "debito" : x.payment_type_id === "credit_card" ? "credito" : "outro";
   const installments = Number(x.installments ?? 1) || 1;
   const kind = type === "debito" ? "Débito" : type === "credito" ? (installments > 1 ? `Crédito ${installments}x` : "Crédito à vista") : "Cartão";
   const brand = String(x.payment_method_id ?? "").replace(/^deb/, "");
@@ -70,11 +87,13 @@ function toMachinePayment(x: any, account: string): MachinePayment | null {
     installments,
     type,
     label: brand ? `${kind} · ${brand.charAt(0).toUpperCase()}${brand.slice(1)}` : kind,
+    status,
+    refunded: Number(x.transaction_amount_refunded ?? 0),
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** Vendas aprovadas na maquininha entre `begin` e `end`. */
+/** Vendas na maquininha entre `begin` e `end` (aprovadas e as desfeitas depois). */
 export async function listMachinePayments(account: string, begin: Date, end: Date) {
   const out: MachinePayment[] = [];
   const range = `range=date_created&begin_date=${begin.toISOString()}&end_date=${end.toISOString()}`;
