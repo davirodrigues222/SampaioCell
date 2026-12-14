@@ -7,6 +7,7 @@ import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PaymentSettings } from "./payment-settings";
 import { RepairServiceSettings } from "./repair-services";
+import { TerminalList } from "./terminal-settings";
 import { AdminLoading, Card, PageTitle } from "./ui";
 
 const rowClass = "pressable flex min-h-14 w-full items-center gap-3 px-4 text-left font-semibold hover:bg-text/5 md:px-5";
@@ -38,8 +39,9 @@ export function SettingsPage() {
 
         <RepairServiceSettings />
 
-        <Card title="Maquininha">
-          <Link href="/admin/maquininha" className={rowClass}>
+        <Card title="Maquininhas do Mercado Pago">
+          <TerminalList />
+          <Link href="/admin/maquininha" className={`${rowClass} border-t border-line`}>
             <Smartphone className="size-5" aria-hidden /> Conferência da maquininha
           </Link>
         </Card>

@@ -25,6 +25,7 @@ import { useAction } from "./use-action";
 import { SearchBox } from "./orders";
 import { CardCheck, serviceRows } from "./card-check";
 import { PaymentLines } from "./payment-lines";
+import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-charge";
 import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
@@ -354,23 +355,46 @@ function ChecklistSummary({ so }: { so: ServiceOrder }) {
 /** Status em que o serviço só deveria estar com o orçamento aprovado. */
 const needsApproval: ServiceStatus[] = ["aguardando-peca", "em-reparo", "pronto", "entregue"];
 
+type PayItem = ReturnType<typeof resolvePayments>["items"][number];
+type Confirmed = ReturnType<typeof paymentsToSave>;
+type MachinePaid = { account: string; paymentId: string; methodId: string; amount: number };
+
 function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceStatus; data: AdminData }) {
   const [choice, setChoice] = useState<ServiceStatus>(next ?? so.status);
   const [note, setNote] = useState("");
   const [payments, setPayments] = useState<PayLine[]>(() => paymentLinesOf(so));
   const action = useAction();
+  const { terminals } = useTerminals();
+  /** Formas já pagas na maquininha nesta entrega (posição da forma → pagamento). */
+  const [paidOnMachine, setPaidOnMachine] = useState<Record<number, MachinePaid>>({});
+  /** Cobrando na maquininha: as formas que faltam cobrar, uma de cada vez. */
+  const [charging, setCharging] = useState<{ lines: number[]; pos: number; items: PayItem[]; confirmed: Confirmed } | null>(null);
   const needsPrice = choice === "entregue" && !so.price;
   // entregar lança o valor no caixa: antes, confirma como o cliente pagou
   const paying = choice === "entregue" && so.status !== "entregue" && so.price !== undefined && !isInCash(so, data);
 
+  // alguma forma vai ser cobrada na maquininha ligada ao sistema
+  const usesMachine = paying && payments.some((l) => chargesOnTerminal(data.paymentMethods.find((m) => m.id === l.methodId), terminals));
+
+  /** Grava a entrega e liga as formas pagas na maquininha aos pagamentos (conferidas, com a taxa real). */
+  const deliver = async (confirmed: Confirmed | undefined, paid: Record<number, MachinePaid>) => {
+    await adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed);
+    for (const [line, p] of Object.entries(paid)) {
+      // se a conferência falhar, a forma fica "a conferir" e dá para conferir na tela da OS
+      await adminActions.confirmCardMatch({ refKind: "os", refId: so.id, line: Number(line), account: p.account, paymentId: p.paymentId }).catch(() => undefined);
+    }
+  };
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    let confirmed: ReturnType<typeof paymentsToSave> | undefined;
+    let confirmed: Confirmed | undefined;
+    let items: PayItem[] = [];
     if (paying) {
       const pay = resolvePayments(payments, data.paymentMethods, so.price!);
       if (pay.error) return action.setError(pay.error);
       if (!pay.items.length) return action.setError("Confirme a forma de pagamento.");
       confirmed = paymentsToSave(pay.items);
+      items = pay.items;
     }
     if (
       so.approval === "aguardando" &&
@@ -379,7 +403,35 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
     ) {
       return;
     }
-    void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed));
+    // só vale o que foi pago para a mesma forma e o mesmo valor (se mudou a forma depois, cobra de novo)
+    const paid = Object.fromEntries(
+      Object.entries(paidOnMachine).filter(([i, p]) => items[Number(i)]?.methodId === p.methodId && items[Number(i)]?.charged === p.amount),
+    );
+    const toCharge = items
+      .map((it, i) => i)
+      .filter((i) => !paid[i] && chargesOnTerminal(data.paymentMethods.find((m) => m.id === items[i].methodId), terminals));
+    if (toCharge.length) {
+      action.setError("");
+      setPaidOnMachine(paid);
+      setCharging({ lines: toCharge, pos: 0, items, confirmed: confirmed! });
+      return;
+    }
+    void action.run(() => deliver(confirmed, paid));
+  };
+
+  /** Uma forma foi paga na maquininha: vai para a próxima, ou grava a entrega se era a última. */
+  const chargedLine = async (payment: { account: string; paymentId: string }) => {
+    if (!charging) return;
+    const line = charging.lines[charging.pos];
+    const it = charging.items[line];
+    const paid = { ...paidOnMachine, [line]: { ...payment, methodId: it.methodId, amount: it.charged } };
+    setPaidOnMachine(paid);
+    if (charging.pos + 1 < charging.lines.length) {
+      setCharging({ ...charging, pos: charging.pos + 1 });
+      return;
+    }
+    await deliver(charging.confirmed, paid);
+    setCharging(null);
   };
 
   return (
@@ -409,15 +461,36 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: trocado conector de carga" className={inputClass} />
           </Field>
           <button type="submit" disabled={choice === so.status || action.pending} className={btn.primary}>
-            <ArrowRight className="size-4" aria-hidden /> {action.pending ? "Salvando…" : "Atualizar"}
+            <ArrowRight className="size-4" aria-hidden /> {action.pending ? "Salvando…" : usesMachine ? "Cobrar e entregar" : "Atualizar"}
           </button>
           {paying && (
             <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
               <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(so.price!)}?</p>
               <PaymentLines lines={payments} onChange={setPayments} methods={data.paymentMethods} total={so.price!} />
+              {Object.keys(paidOnMachine).length > 0 && (
+                <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
+                  Já pago na maquininha: {Object.values(paidOnMachine).map((p) => formatPrice(p.amount)).join(" + ")}. Clique em Atualizar para concluir a entrega.
+                </p>
+              )}
             </div>
           )}
         </form>
+        {charging && (() => {
+          const line = charging.lines[charging.pos];
+          const it = charging.items[line];
+          return (
+            <PointChargeDialog
+              key={`${line}-${charging.pos}`}
+              methodId={it.methodId}
+              optionId={it.optionId}
+              optionLabel={it.label.split(" · ").slice(1).join(" · ") || it.label}
+              amount={it.charged}
+              description={`Sampaio Cell · OS #${so.number}`}
+              onPaid={chargedLine}
+              onClose={() => setCharging(null)}
+            />
+          );
+        })()}
         {action.error && <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
         <p className="mt-2 text-xs text-muted">
           {needsPrice

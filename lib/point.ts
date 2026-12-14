@@ -1,7 +1,8 @@
 import "server-only";
 
 /**
- * Vendas feitas nas maquininhas Point do Mercado Pago (só leitura).
+ * Maquininhas Point do Mercado Pago: vendas feitas nelas (conferência) e cobranças
+ * mandadas pelo sistema (modo PDV, API de Orders).
  *
  * Cada conta do Mercado Pago tem o seu token de produção no servidor:
  *   MERCADOPAGO_POINT_TOKEN_<CONTA>   (ex.: MERCADOPAGO_POINT_TOKEN_DAVI)
@@ -28,15 +29,28 @@ function tokenOf(account: string) {
   return token;
 }
 
-async function mercadoPago<T>(account: string, path: string): Promise<T> {
+async function mercadoPago<T>(account: string, path: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }): Promise<T> {
   const res = await fetch(API + path, {
+    method: init?.method ?? "GET",
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
-    headers: { Authorization: `Bearer ${tokenOf(account)}` },
+    headers: {
+      Authorization: `Bearer ${tokenOf(account)}`,
+      ...(init?.body !== undefined && { "Content-Type": "application/json" }),
+      ...init?.headers,
+    },
+    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
   });
   if (res.status === 401 || res.status === 403) throw new Error(`O Mercado Pago recusou o token da conta ${account}.`);
-  if (!res.ok) throw new Error(`O Mercado Pago não respondeu (erro ${res.status}). Tente de novo.`);
-  return res.json() as Promise<T>;
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    const why = detail?.errors?.[0]?.message ?? detail?.message;
+    if (res.status === 409 && /queued order/i.test(String(why))) {
+      throw new Error("Já tem uma cobrança esperando nesta maquininha. Cancele na tela da maquininha (ou espere uns minutos ela expirar) e tente de novo.");
+    }
+    throw new Error(`O Mercado Pago não aceitou o pedido (erro ${res.status}${why ? `: ${why}` : ""}). Tente de novo.`);
+  }
+  return (res.status === 204 ? null : res.json()) as Promise<T>;
 }
 
 /** Venda feita na maquininha, só com o que a conferência usa. */
@@ -138,4 +152,105 @@ export async function listMachinePayments(account: string, begin: Date, end: Dat
 export async function getMachinePayment(account: string, id: string) {
   if (!/^\d{1,20}$/.test(id)) return null;
   return toMachinePayment(await mercadoPago(account, `/v1/payments/${id}`), account);
+}
+
+/* ---------- Cobrar pela maquininha (modo PDV) ---------- */
+
+export type TerminalMode = "PDV" | "STANDALONE" | "UNDEFINED";
+export type Terminal = { id: string; account: string; mode: TerminalMode; model: string };
+
+/** Nome do modelo pelo id do Mercado Pago (ex.: "NEWLAND_N950__N950..." → Point Smart 2). */
+function modelOf(id: string) {
+  if (id.startsWith("PAX_Q92")) return "Point Pro 3";
+  if (id.startsWith("NEWLAND_N950")) return "Point Smart 2";
+  if (id.startsWith("PAX_")) return "Point Pro";
+  if (id.startsWith("GERTEC") || id.startsWith("NEWLAND")) return "Point Smart";
+  return "Point";
+}
+
+/** Maquininhas ligadas a uma conta. */
+export async function listTerminals(account: string): Promise<Terminal[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = await mercadoPago<{ data?: { terminals?: any[] } }>(account, "/terminals/v1/list?limit=50");
+  return (r.data?.terminals ?? []).map((t) => ({
+    id: String(t.id),
+    account,
+    mode: (["PDV", "STANDALONE"].includes(t.operating_mode) ? t.operating_mode : "UNDEFINED") as TerminalMode,
+    model: modelOf(String(t.id)),
+  }));
+}
+
+/** Liga (PDV) ou desliga (STANDALONE) a maquininha do sistema. Só vale depois de reiniciar a maquininha. */
+export async function setTerminalMode(account: string, terminalId: string, mode: "PDV" | "STANDALONE") {
+  await mercadoPago(account, "/terminals/v1/setup", { method: "PATCH", body: { terminals: [{ id: terminalId, operating_mode: mode }] } });
+}
+
+/** Como o cliente vai pagar: débito, crédito em N vezes, ou deixa o cliente escolher na maquininha. */
+export type ChargeOption = { type?: "debit_card" | "credit_card"; installments?: number };
+
+/**
+ * Manda a cobrança para a maquininha. Devolve o id da order.
+ * `requestKey`: uma por tentativa; repetir o envio com a mesma chave não cria outra cobrança.
+ */
+export async function createPointOrder(account: string, terminalId: string, amount: number, option: ChargeOption, description: string, requestKey: string) {
+  const installments = option.type === "credit_card" ? Math.max(1, Math.round(option.installments ?? 1)) : 1;
+  // só a Point Pro já recebe as parcelas escolhidas; nas outras o cliente escolhe na maquininha
+  const presetInstallments = terminalId.startsWith("PAX_") && option.type === "credit_card";
+  const order = await mercadoPago<{ id: string }>(account, "/v1/orders", {
+    method: "POST",
+    headers: { "X-Idempotency-Key": requestKey },
+    body: {
+      type: "point",
+      external_reference: `sc-${requestKey}`,
+      expiration_time: "PT15M",
+      description: description.slice(0, 150),
+      transactions: { payments: [{ amount: amount.toFixed(2) }] },
+      config: {
+        point: { terminal_id: terminalId, print_on_terminal: "no_ticket" },
+        ...(option.type && {
+          payment_method: {
+            default_type: option.type,
+            ...(presetInstallments && { default_installments: installments, installments_cost: "seller" }),
+          },
+        }),
+      },
+    },
+  });
+  return order.id;
+}
+
+export type PointOrderState = {
+  status: "created" | "at_terminal" | "processed" | "action_required" | "failed" | "refunded" | "expired" | "canceled";
+  detail: string;
+  /** Id do pagamento (o mesmo da conferência), quando aprovado. */
+  paymentId?: string;
+  /** Ex.: "Crédito 3x · Master". */
+  label?: string;
+};
+
+/** Situação da cobrança mandada para a maquininha. */
+export async function getPointOrder(account: string, orderId: string): Promise<PointOrderState> {
+  if (!/^ORD[0-9A-Z]{10,40}$/.test(orderId)) throw new Error("Cobrança inválida.");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const o = await mercadoPago<any>(account, `/v1/orders/${orderId}`);
+  const p = o.transactions?.payments?.[0] ?? {};
+  const type = p.payment_method?.type;
+  const installments = Number(p.payment_method?.installments ?? 1) || 1;
+  const kind = type === "debit_card" || type === "prepaid_card" ? "Débito" : type === "credit_card" ? (installments > 1 ? `Crédito ${installments}x` : "Crédito à vista") : undefined;
+  const brand = String(p.payment_method?.id ?? "").replace(/^deb/, "");
+  return {
+    status: o.status,
+    detail: String(p.status_detail ?? o.status_detail ?? ""),
+    paymentId: o.status === "processed" && p.reference_id ? String(p.reference_id) : undefined,
+    label: kind ? (brand ? `${kind} · ${brand.charAt(0).toUpperCase()}${brand.slice(1)}` : kind) : undefined,
+  };
+}
+
+/** Cancela a cobrança (se o cliente ainda não pagou). Na maquininha, só some depois de confirmado. */
+export async function cancelPointOrder(account: string, orderId: string) {
+  if (!/^ORD[0-9A-Z]{10,40}$/.test(orderId)) throw new Error("Cobrança inválida.");
+  await mercadoPago(account, `/v1/orders/${orderId}/cancel`, {
+    method: "POST",
+    headers: { "X-Idempotency-Key": crypto.randomUUID(), "x-allow-cancelable-status": "at_terminal" },
+  });
 }

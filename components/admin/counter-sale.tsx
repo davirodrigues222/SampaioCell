@@ -3,11 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Minus, PackageSearch, Plus, ShoppingBag, X } from "lucide-react";
+import { Check, CreditCard, Minus, PackageSearch, Plus, ShoppingBag, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { computeFee, describeFee, feeOverride, feeOverrideError } from "@/lib/admin/fees";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import { FeeAdjust } from "./payment-lines";
+import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-charge";
 import { ProductPicker, type PickedLine } from "./product-picker";
 import { useAction } from "./use-action";
 import { AdminLoading, Card, EmptyState, Field, PageTitle, btn, iconBtn, inputClass, textareaClass } from "./ui";
@@ -30,6 +31,9 @@ export function NewCounterSale() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  /** Cobrando na maquininha ligada ao sistema (janela aberta). */
+  const [charging, setCharging] = useState(false);
+  const { terminals } = useTerminals();
   if (!data) return <AdminLoading />;
 
   const subtotal = Math.round(lines.reduce((s, l) => s + l.product.price * l.quantity, 0) * 100) / 100;
@@ -45,12 +49,47 @@ export function NewCounterSale() {
   const fee = feeAdjusted ? override : calc.fee;
   const net = Math.round((total - fee) * 100) / 100;
   const units = lines.reduce((s, l) => s + l.quantity, 0);
+  // maquininha do Mercado Pago ligada ao sistema: o valor vai direto para ela
+  const terminal = chargesOnTerminal(method, terminals);
 
   const setQty = (id: string, quantity: number) =>
     setLines((prev) => prev.map((l) => (l.product.id === id ? { ...l, quantity: Math.max(1, Math.min(quantity, l.product.stock)) } : l)));
 
+  /** Confere o formulário; devolve false (e mostra o erro) se faltar algo. */
+  const validate = () => {
+    if (!lines.length) return action.setError("Escolha os produtos vendidos."), false;
+    if (!method) return action.setError("Escolha a forma de pagamento."), false;
+    if (!option) return action.setError("Escolha a opção de pagamento (débito, crédito...)."), false;
+    if (!Number.isFinite(discountValue) || discountValue < 0) return action.setError("Desconto inválido."), false;
+    if (discountValue >= subtotal) return action.setError("O desconto não pode ser igual ou maior que o total."), false;
+    if (Number.isNaN(override)) return action.setError(feeOverrideError), false;
+    action.setError("");
+    return true;
+  };
+
+  /** Pagou na maquininha: registra a venda e já liga ao pagamento (conferida, com a taxa real). */
+  const registerCharged = async (payment: { account: string; paymentId: string }) => {
+    const id = await adminActions.createCounterSale({
+      items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+      methodId: method!.id,
+      optionId: option!.id,
+      discount: Math.round(discountValue * 100) / 100,
+      passFee: passFee && hasFee,
+      customerName: name.trim() || undefined,
+      customerPhone: phone.trim() || undefined,
+      notes: notes.trim() || undefined,
+    });
+    // se a conferência falhar, a venda fica "a conferir" e dá para conferir na tela dela
+    await adminActions.confirmCardMatch({ refKind: "pedido", refId: id, line: 0, ...payment }).catch(() => undefined);
+    router.replace(`/admin/vendas/${id}`);
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (terminal) {
+      if (validate()) setCharging(true);
+      return;
+    }
     if (!lines.length) return action.setError("Escolha os produtos vendidos.");
     if (!method) return action.setError("Escolha a forma de pagamento.");
     if (!option) return action.setError("Escolha a opção de pagamento (débito, crédito...).");
@@ -148,7 +187,7 @@ export function NewCounterSale() {
                 )}
               </div>
               {method && method.options.length > 1 && (
-                <Field label="Como o cliente pagou?">
+                <Field label={terminal ? "Como o cliente vai pagar?" : "Como o cliente pagou?"}>
                   <select
                     value={optionId}
                     onChange={(e) => {
@@ -176,7 +215,7 @@ export function NewCounterSale() {
                   </span>
                 </label>
               )}
-              {option && total > 0 && (method?.kind === "cartao" || calc.fee > 0) && (
+              {!terminal && option && total > 0 && (method?.kind === "cartao" || calc.fee > 0) && (
                 <FeeAdjust autoFee={calc.fee} paid={total} value={feeText} onChange={setFeeText} />
               )}
               <dl className="space-y-1 border-t border-line pt-3 text-sm">
@@ -231,12 +270,60 @@ export function NewCounterSale() {
           </Card>
 
           {action.error && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
-          <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
-            <Check className="size-4" aria-hidden />
-            {action.pending ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(total)}` : ""}`}
-          </button>
+          {terminal ? (
+            <>
+              <button type="submit" className={`${btn.primary} w-full`}>
+                <CreditCard className="size-4" aria-hidden />
+                Cobrar {lines.length ? formatPrice(total) : ""} na maquininha
+              </button>
+              <p className="text-center text-xs text-muted">
+                O valor vai direto para a {terminal.model}. A taxa real entra sozinha.{" "}
+                <button
+                  type="button"
+                  disabled={action.pending}
+                  onClick={() => {
+                    if (validate() && confirm("Registrar a venda SEM cobrar na maquininha? Use só se o cliente já pagou de outro jeito.")) {
+                      void action.run(async () => {
+                        const id = await adminActions.createCounterSale({
+                          items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+                          methodId: method!.id,
+                          optionId: option!.id,
+                          discount: Math.round(discountValue * 100) / 100,
+                          passFee: passFee && hasFee,
+                          customerName: name.trim() || undefined,
+                          customerPhone: phone.trim() || undefined,
+                          notes: notes.trim() || undefined,
+                        });
+                        router.replace(`/admin/vendas/${id}`);
+                      });
+                    }
+                  }}
+                  className="font-semibold text-text underline underline-offset-2"
+                >
+                  Registrar sem cobrar
+                </button>
+              </p>
+            </>
+          ) : (
+            <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
+              <Check className="size-4" aria-hidden />
+              {action.pending ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(total)}` : ""}`}
+            </button>
+          )}
         </div>
       </form>
+
+      {charging && method && option && (
+        <PointChargeDialog
+          methodId={method.id}
+          optionId={option.id}
+          optionLabel={option.label}
+          amount={total}
+          description={`Sampaio Cell · venda no balcão`}
+          onPaid={registerCharged}
+          onClose={() => setCharging(false)}
+        />
+      )}
 
       {pickerOpen && (
         <ProductPicker
