@@ -25,7 +25,7 @@ import { useAction } from "./use-action";
 import { SearchBox } from "./orders";
 import { CardCheck, serviceRows } from "./card-check";
 import { PaymentLines } from "./payment-lines";
-import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-charge";
+import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerminals } from "./point-charge";
 import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
@@ -371,6 +371,8 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
   const [payments, setPayments] = useState<PayLine[]>(() => paymentLinesOf(so));
   const action = useAction();
   const { terminals } = useTerminals();
+  /** Conferindo o modo da maquininha antes de entregar. */
+  const [checking, setChecking] = useState(false);
   /** Formas já pagas na maquininha nesta entrega (posição da forma → pagamento). */
   const [paidOnMachine, setPaidOnMachine] = useState<Record<number, MachinePaid>>({});
   /** Cobrando na maquininha: as formas que faltam cobrar, uma de cada vez. */
@@ -393,6 +395,7 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checking) return;
     let confirmed: Confirmed | undefined;
     let items: PayItem[] = [];
     if (paying) {
@@ -426,6 +429,13 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
       setCharging({ lines: toCharge, pos: 0, items, confirmed: confirmed! });
       return;
     }
+    // as formas que ainda não foram pagas na maquininha vão ser só registradas
+    setChecking(true);
+    const check = await canRegisterWithoutCharge(
+      items.filter((_, i) => !paid[i]).map((it) => data.paymentMethods.find((m) => m.id === it.methodId)),
+    );
+    setChecking(false);
+    if (!check.ok) return action.setError(check.message ?? "");
     void action.run(() => deliver(confirmed, paid));
   };
 
@@ -470,8 +480,8 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
           <Field label="Observação (opcional)">
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: trocado conector de carga" className={inputClass} />
           </Field>
-          <button type="submit" disabled={choice === so.status || action.pending} className={btn.primary}>
-            <ArrowRight className="size-4" aria-hidden /> {action.pending ? "Salvando…" : usesMachine ? "Cobrar e entregar" : "Atualizar"}
+          <button type="submit" disabled={choice === so.status || action.pending || checking} className={btn.primary}>
+            <ArrowRight className="size-4" aria-hidden /> {action.pending || checking ? "Salvando…" : usesMachine ? "Cobrar e entregar" : "Atualizar"}
           </button>
           {paying && (
             <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">

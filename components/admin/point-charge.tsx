@@ -12,7 +12,7 @@ import { cancelPointCharge, checkPointCharge, pointTerminals, startPointCharge }
 import { formatPrice } from "@/lib/format";
 import type { PaymentSetting } from "@/lib/admin/types";
 import type { Terminal } from "@/lib/point";
-import { alertDialog } from "./dialogs";
+import { alertDialog, confirmDialog } from "./dialogs";
 import { btn, iconBtn } from "./ui";
 
 /* ---------- Maquininhas (com o modo de cada uma) ---------- */
@@ -49,6 +49,13 @@ function subscribe(listener: () => void) {
 export function useTerminals() {
   const list = useSyncExternalStore(subscribe, () => terminals, () => null);
   const errors = useSyncExternalStore(subscribe, () => terminalErrors, () => terminalErrors);
+  // o modo muda fora daqui (ao reiniciar a maquininha): confere ao abrir a tela e ao voltar para ela
+  useEffect(() => {
+    const refresh = () => void reloadTerminals();
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   return { terminals: list, errors };
 }
 
@@ -56,6 +63,29 @@ export function useTerminals() {
 export function chargesOnTerminal(method: PaymentSetting | undefined, list: Terminal[] | null) {
   if (!method?.mpAccount || !list) return undefined;
   return list.find((t) => t.account === method.mpAccount && t.mode === "PDV");
+}
+
+/**
+ * Antes de registrar sem cobrar: confere agora, no Mercado Pago, se a maquininha não está
+ * ligada ao sistema. Devolve false se não é para registrar (`message` diz o que fazer).
+ */
+export async function canRegisterWithoutCharge(methods: (PaymentSetting | undefined)[]): Promise<{ ok: boolean; message?: string }> {
+  const accounts = methods.flatMap((m) => m?.mpAccount ?? []);
+  if (!accounts.length) return { ok: true };
+  await reloadTerminals();
+  if (methods.some((m) => chargesOnTerminal(m, terminals))) {
+    return { ok: false, message: "A maquininha está ligada ao sistema e a tela foi atualizada. Clique de novo para mandar a cobrança para ela." };
+  }
+  // conta sem nenhuma maquininha na resposta e com erro: não dá para saber o modo
+  if (terminalErrors.length && accounts.some((a) => !terminals?.some((t) => t.account === a))) {
+    const ok = await confirmDialog({
+      title: "Registrar sem cobrar na maquininha?",
+      message: "Não deu para ver se a maquininha está ligada ao sistema. Registre só se o cliente já pagou.",
+      confirmLabel: "Registrar sem cobrar",
+    });
+    return { ok };
+  }
+  return { ok: true };
 }
 
 /* ---------- Janela da cobrança ---------- */

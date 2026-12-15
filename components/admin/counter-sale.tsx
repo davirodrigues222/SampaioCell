@@ -8,7 +8,7 @@ import { formatPrice } from "@/lib/format";
 import { computeFee, describeFee, feeOverride, feeOverrideError } from "@/lib/admin/fees";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import { FeeAdjust } from "./payment-lines";
-import { PointChargeDialog, chargesOnTerminal, useTerminals } from "./point-charge";
+import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerminals } from "./point-charge";
 import { ProductPicker, type PickedLine } from "./product-picker";
 import { useAction } from "./use-action";
 import { confirmDialog } from "./dialogs";
@@ -34,6 +34,8 @@ export function NewCounterSale() {
   const [notes, setNotes] = useState("");
   /** Cobrando na maquininha ligada ao sistema (janela aberta). */
   const [charging, setCharging] = useState(false);
+  /** Conferindo o modo da maquininha antes de registrar. */
+  const [checking, setChecking] = useState(false);
   const { terminals } = useTerminals();
   if (!data) return <AdminLoading />;
 
@@ -87,6 +89,7 @@ export function NewCounterSale() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checking) return;
     if (terminal) {
       if (validate()) setCharging(true);
       return;
@@ -97,6 +100,10 @@ export function NewCounterSale() {
     if (!Number.isFinite(discountValue) || discountValue < 0) return action.setError("Desconto inválido.");
     if (discountValue >= subtotal) return action.setError("O desconto não pode ser igual ou maior que o total.");
     if (Number.isNaN(override)) return action.setError(feeOverrideError);
+    setChecking(true);
+    const check = await canRegisterWithoutCharge([method]);
+    setChecking(false);
+    if (!check.ok) return action.setError(check.message ?? "");
     let id = "";
     const ok = await action.run(async () => {
       id = await adminActions.createCounterSale({
@@ -313,9 +320,9 @@ export function NewCounterSale() {
               </p>
             </>
           ) : (
-            <button type="submit" disabled={action.pending} className={`${btn.primary} w-full`}>
+            <button type="submit" disabled={action.pending || checking} className={`${btn.primary} w-full`}>
               <Check className="size-4" aria-hidden />
-              {action.pending ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(total)}` : ""}`}
+              {action.pending || checking ? "Registrando…" : `Registrar venda${lines.length ? ` · ${formatPrice(total)}` : ""}`}
             </button>
           )}
         </div>
