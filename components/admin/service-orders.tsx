@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Pencil, Plus, Smartphone, Tablet, Wrench } from "lucide-react";
+import { ArrowRight, MessageCircle, Pencil, Plus, Smartphone, Tablet, Wallet, Wrench } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
 import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
@@ -77,9 +77,14 @@ export function ServiceOrdersList() {
         title="Ordens de serviço"
         description="Aparelhos na assistência. O status aparece para o cliente na consulta do site."
         actions={
-          <Link href="/admin/os/nova" className={btn.blue}>
-            <Plus className="size-4" aria-hidden /> Nova OS
-          </Link>
+          <>
+            <Link href="/admin/os/financeiro" className={btn.secondary}>
+              <Wallet className="size-4" aria-hidden /> Caixa da assistência
+            </Link>
+            <Link href="/admin/os/nova" className={btn.blue}>
+              <Plus className="size-4" aria-hidden /> Nova OS
+            </Link>
+          </>
         }
       />
       <div className="mb-4 space-y-3">

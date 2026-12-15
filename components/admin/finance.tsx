@@ -6,9 +6,9 @@ import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Plus, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatMonth, formatShortDate, monthKey } from "@/lib/admin/format";
-import { financeCategories } from "@/lib/admin/labels";
+import { financeAreas, financeCategories } from "@/lib/admin/labels";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import type { FinanceEntry, FinanceType } from "@/lib/admin/types";
+import type { FinanceArea, FinanceEntry, FinanceType } from "@/lib/admin/types";
 import { AdminLoading, Card, EmptyState, Field, FilterPills, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
 import { confirmDialog } from "./dialogs";
 import { runOrAlert, useAction } from "./use-action";
@@ -19,7 +19,8 @@ function shiftMonth(key: string, by: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export function FinancePage() {
+/** Um caixa: o da loja (Financeiro) ou o da assistência (dentro de Ordens de serviço). */
+export function FinancePage({ area }: { area: FinanceArea }) {
   const params = useSearchParams();
   const data = useAdminData();
   const thisMonth = monthKey(new Date());
@@ -28,7 +29,8 @@ export function FinancePage() {
   const [formOpen, setFormOpen] = useState(params.get("novo") === "1");
   if (!data) return <AdminLoading />;
 
-  const entries = data.finance.filter((f) => monthKey(f.date) === month).sort((a, b) => b.date.localeCompare(a.date));
+  const info = financeAreas[area];
+  const entries = data.finance.filter((f) => f.area === area && monthKey(f.date) === month).sort((a, b) => b.date.localeCompare(a.date));
   const sum = (t: FinanceType) => entries.filter((f) => f.type === t).reduce((s, f) => s + f.amount, 0);
   const income = sum("entrada");
   const expense = sum("saida");
@@ -37,8 +39,9 @@ export function FinancePage() {
   return (
     <>
       <PageTitle
-        title="Financeiro"
-        description="Entradas e saídas da loja. Vendas e OS entregues entram sozinhas."
+        title={info.title}
+        description={info.description}
+        back={area === "assistencia" ? { href: "/admin/os", label: "Ordens de serviço" } : undefined}
         actions={
           <button type="button" onClick={() => setFormOpen(true)} className={btn.primary}>
             <Plus className="size-4" aria-hidden /> Novo lançamento
@@ -89,11 +92,11 @@ export function FinancePage() {
             ))}
           </ul>
         ) : (
-          <EmptyState icon={Wallet} title="Nenhum lançamento neste mês" />
+          <EmptyState icon={Wallet} title={info.empty} />
         )}
       </Card>
 
-      {formOpen && <EntryForm onClose={() => setFormOpen(false)} />}
+      {formOpen && <EntryForm area={area} onClose={() => setFormOpen(false)} />}
     </>
   );
 }
@@ -241,9 +244,10 @@ function DailyChart({ month, entries }: { month: string; entries: FinanceEntry[]
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
-function EntryForm({ onClose }: { onClose: () => void }) {
+function EntryForm({ area, onClose }: { area: FinanceArea; onClose: () => void }) {
+  const categories = financeCategories[area];
   const [type, setType] = useState<FinanceType>("entrada");
-  const [category, setCategory] = useState<string>(financeCategories.entrada[0]);
+  const [category, setCategory] = useState<string>(categories.entrada[0]);
   const action = useAction();
   const todayKey = dayKey(new Date());
 
@@ -269,13 +273,16 @@ function EntryForm({ onClose }: { onClose: () => void }) {
             return;
           }
           const ok = await action.run(() =>
-            adminActions.addFinanceEntry({ type, category, description, amount: Math.round(value * 100) / 100, date: iso }),
+            adminActions.addFinanceEntry({ type, area, category, description, amount: Math.round(value * 100) / 100, date: iso }),
           );
           if (ok) onClose();
         }}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="novo-lancamento" className="text-lg font-bold">Novo lançamento</h2>
+          <h2 id="novo-lancamento" className="text-lg font-bold">
+            Novo lançamento
+            <span className="block text-sm font-normal text-muted">{area === "loja" ? "Caixa da loja" : "Caixa da assistência"}</span>
+          </h2>
           <button type="button" onClick={onClose} className="pressable -mr-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-text/10" aria-label="Fechar">
             <X className="size-5" aria-hidden />
           </button>
@@ -290,7 +297,7 @@ function EntryForm({ onClose }: { onClose: () => void }) {
                 aria-pressed={type === t}
                 onClick={() => {
                   setType(t);
-                  setCategory(financeCategories[t][0]);
+                  setCategory(categories[t][0]);
                 }}
                 className={`pressable min-h-11 rounded-xl border font-semibold ${type === t ? "border-transparent bg-text text-surface" : "border-line hover:bg-text/5"}`}
               >
@@ -300,13 +307,22 @@ function EntryForm({ onClose }: { onClose: () => void }) {
           </div>
           {type === "entrada" && (
             <p className="rounded-xl bg-text/5 px-3 py-2 text-sm text-muted">
-              Vendeu um produto da loja? Registre em{" "}
-              <Link href="/admin/vendas/nova" className="font-semibold text-text underline">Vendas → Nova venda</Link>: baixa o estoque e entra aqui sozinho.
+              {area === "loja" ? (
+                <>
+                  Vendeu um produto da loja? Registre em{" "}
+                  <Link href="/admin/vendas/nova" className="font-semibold text-text underline">Vendas → Nova venda</Link>: baixa o estoque e entra aqui sozinho.
+                </>
+              ) : (
+                <>
+                  Conserto com OS? Entregue a OS com o pagamento em{" "}
+                  <Link href="/admin/os" className="font-semibold text-text underline">Ordens de serviço</Link>: entra aqui sozinho.
+                </>
+              )}
             </p>
           )}
           <Field label="Categoria">
             <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
-              {financeCategories[type].map((c) => <option key={c}>{c}</option>)}
+              {categories[type].map((c) => <option key={c}>{c}</option>)}
             </select>
           </Field>
           <Field label="Descrição">

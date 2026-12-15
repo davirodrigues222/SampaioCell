@@ -224,10 +224,13 @@ export type ServiceOrder = {
 };
 
 export type FinanceType = "entrada" | "saida";
+/** De qual caixa é o lançamento: loja (produtos e acessórios) ou assistência técnica (OS). */
+export type FinanceArea = "loja" | "assistencia";
 
 export type FinanceEntry = {
   id: string;
   type: FinanceType;
+  area: FinanceArea;
   category: string;
   description: string;
   amount: number;

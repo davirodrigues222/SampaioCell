@@ -134,7 +134,28 @@ export const stockReason: Record<StockReason, string> = {
   devolucao: "Devolução",
 };
 
+/** Categorias dos lançamentos feitos à mão, por caixa (as mais usadas primeiro). */
 export const financeCategories = {
-  entrada: ["Assistência técnica", "Outras entradas"],
-  saida: ["Taxas de cartão", "Mercadoria / fornecedor", "Peças de reparo", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
+  loja: {
+    entrada: ["Outras entradas"],
+    saida: ["Mercadoria / fornecedor", "Taxas de cartão", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
+  },
+  assistencia: {
+    entrada: ["Assistência técnica", "Outras entradas"],
+    saida: ["Peças de reparo", "Ferramentas / equipamentos", "Taxas de cartão", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
+  },
+} as const;
+
+/** Como cada caixa aparece nas telas. */
+export const financeAreas = {
+  loja: {
+    title: "Financeiro da loja",
+    description: "Entradas e saídas das vendas de produtos e acessórios. Vendas entram sozinhas.",
+    empty: "Nenhum lançamento da loja neste mês",
+  },
+  assistencia: {
+    title: "Caixa da assistência",
+    description: "Entradas e saídas da assistência técnica. OS entregues entram sozinhas.",
+    empty: "Nenhum lançamento da assistência neste mês",
+  },
 } as const;

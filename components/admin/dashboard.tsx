@@ -16,9 +16,11 @@ export function Dashboard() {
 
   const today = dayKey(new Date());
   const month = monthKey(new Date());
-  const todayIn = data.finance.filter((f) => f.type === "entrada" && dayKey(f.date) === today).reduce((s, f) => s + f.amount, 0);
-  const monthEntries = data.finance.filter((f) => monthKey(f.date) === month);
-  const monthBalance = monthEntries.reduce((s, f) => s + (f.type === "entrada" ? f.amount : -f.amount), 0);
+  // cada caixa separado: loja (produtos) e assistência (OS)
+  const todayIn = (area: "loja" | "assistencia") =>
+    data.finance.filter((f) => f.area === area && f.type === "entrada" && dayKey(f.date) === today).reduce((s, f) => s + f.amount, 0);
+  const monthBalance = (area: "loja" | "assistencia") =>
+    data.finance.filter((f) => f.area === area && monthKey(f.date) === month).reduce((s, f) => s + (f.type === "entrada" ? f.amount : -f.amount), 0);
   const openOs = data.serviceOrders.filter((s) => openServiceStatuses.includes(s.status));
   const attentionOs = data.serviceOrders
     .filter((s) => s.status === "pronto" || s.status === "aguardando-aprovacao" || s.status === "aguardando-peca" || s.status === "recebido")
@@ -52,8 +54,8 @@ export function Dashboard() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Entradas hoje" value={formatPrice(todayIn)} icon={TrendingUp} href="/admin/financeiro" />
-        <StatTile label="Saldo do mês" value={formatPrice(monthBalance)} hint="entradas − saídas" icon={Wallet} href="/admin/financeiro" />
+        <StatTile label="Loja: entradas hoje" value={formatPrice(todayIn("loja"))} hint={`saldo do mês ${formatPrice(monthBalance("loja"))}`} icon={TrendingUp} href="/admin/financeiro" />
+        <StatTile label="Assistência: entradas hoje" value={formatPrice(todayIn("assistencia"))} hint={`saldo do mês ${formatPrice(monthBalance("assistencia"))}`} icon={Wallet} href="/admin/os/financeiro" />
         <StatTile label="OS em aberto" value={String(openOs.length)} hint={plural(openOs.filter((s) => s.status === "pronto").length, "pronta", "prontas") + " para retirar"} icon={Wrench} href="/admin/os" />
         <StatTile label="Pedidos novos" value={String(newOrders.length)} hint="esperando confirmação" icon={ShoppingBag} href="/admin/vendas" />
       </div>

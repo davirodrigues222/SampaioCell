@@ -188,6 +188,7 @@ function toFinance(r: any): FinanceEntry {
   return {
     id: r.id,
     type: r.type,
+    area: r.area ?? "loja",
     category: r.category,
     description: r.description,
     amount: Number(r.amount),
@@ -545,7 +546,7 @@ export const adminActions = {
     check(
       await supabaseBrowser()
         .from("finance_entries")
-        .insert({ type: entry.type, category: entry.category, description: entry.description, amount: entry.amount, date: entry.date }),
+        .insert({ type: entry.type, area: entry.area, category: entry.category, description: entry.description, amount: entry.amount, date: entry.date }),
     );
     await reloadAdminData();
   },
