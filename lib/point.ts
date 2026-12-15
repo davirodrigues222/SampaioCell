@@ -206,7 +206,7 @@ export async function createPointOrder(account: string, terminalId: string, amou
       description: description.slice(0, 150),
       transactions: { payments: [{ amount: amount.toFixed(2) }] },
       config: {
-        point: { terminal_id: terminalId, print_on_terminal: "no_ticket" },
+        point: { terminal_id: terminalId, print_on_terminal: "seller_ticket" },
         ...(option.type && {
           payment_method: {
             default_type: option.type,
