@@ -18,11 +18,13 @@ import {
   serviceStatus,
 } from "@/lib/admin/labels";
 import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
-import { fetchReturns, useRemote } from "@/lib/admin/queries";
+import { fetchOrderStock, fetchReturns, useRemote, type OrderStock } from "@/lib/admin/queries";
 import { adminActions, useServiceOrder } from "@/lib/admin/store";
 import type { AdminData, CardMatch, ServiceOrder, ServiceReturn, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
 import { CardCheck, serviceRows } from "./card-check";
+import { RefundRow } from "./part-refunds";
+import { PartsClosingFields, closingToSave, emptyClosing, type ClosingState } from "./parts-picker";
 import { PaymentLines } from "./payment-lines";
 import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerminals } from "./point-charge";
 import { Row, ServiceOrderNotFound } from "./service-order-form";
@@ -37,6 +39,7 @@ import { AdminLoading, Badge, Card, Field, PageTitle, btn, inputClass, textareaC
 export function ServiceOrderDetail({ id }: { id: string }) {
   const { data, so, loading, error } = useServiceOrder(id);
   const returns = useRemote(id, () => fetchReturns(id));
+  const stock = useRemote(id, () => fetchOrderStock(id));
   if (!data || loading) return <AdminLoading />;
   if (!so) return <ServiceOrderNotFound error={error} />;
 
@@ -78,7 +81,7 @@ export function ServiceOrderDetail({ id }: { id: string }) {
         <PrintReceipt so={so} />
       </div>
 
-      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} data={data} />
+      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} data={data} stock={stock.value} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_20rem] [&>*]:min-w-0">
         <div className="space-y-4">
@@ -94,9 +97,19 @@ export function ServiceOrderDetail({ id }: { id: string }) {
             </dl>
           </Card>
 
-          <ReturnsCard key={`retornos-${so.id}`} so={so} returns={returns.value} error={returns.error} />
+          <ReturnsCard key={`retornos-${so.id}`} so={so} returns={returns.value} stock={stock.value} error={returns.error ?? stock.error} />
 
-          <ValuesCard so={so} returns={returns.value ?? []} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
+          {!!stock.value?.refunds.length && (
+            <Card title="Peça devolvida ao fornecedor">
+              <ul className="divide-y divide-line">
+                {stock.value.refunds.map((r) => (
+                  <RefundRow key={`${r.id}-${r.refundedOn}`} r={r} />
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <ValuesCard so={so} returns={returns.value ?? []} stock={stock.value} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
 
           {serviceRows(data, so).length > 0 && (
             <Card>
@@ -193,10 +206,11 @@ function PasswordInfo({ password }: { password?: string }) {
   );
 }
 
-function ValuesCard({ so, returns, matches }: { so: ServiceOrder; returns: ServiceReturn[]; matches: CardMatch[] }) {
+function ValuesCard({ so, returns, stock, matches }: { so: ServiceOrder; returns: ServiceReturn[]; stock?: OrderStock; matches: CardMatch[] }) {
   const fees = so.payments.reduce((s, p) => s + p.fee, 0);
   const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
-  const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0);
+  const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0) + so.stockCost;
+  const lines = stock?.parts.filter((l) => !l.returnId) ?? [];
   const warranty = returnsCost(returns);
   const profit = (so.price ?? 0) + surcharge - fees - costs - warranty;
   return (
@@ -237,11 +251,19 @@ function ValuesCard({ so, returns, matches }: { so: ServiceOrder; returns: Servi
           </dl>
         )}
         <dl className="space-y-2">
-          <Row label="Custo da peça (interno)" value={formatPrice(so.partsCost ?? 0)} />
-          {so.partsShipping !== undefined && <Row label="Frete da peça (interno)" value={formatPrice(so.partsShipping)} />}
+          {so.stockCost > 0 && !lines.length && <Row label="Peças do estoque (interno)" value={formatPrice(so.stockCost)} />}
+          {lines.map((l) => (
+            <Row key={l.partId} label={`${l.quantity} × ${l.name} (estoque, interno)`} value={formatPrice(l.quantity * l.unitCost)} />
+          ))}
+          <Row label="Outras peças (interno)" value={formatPrice(so.partsCost ?? 0)} />
+          {so.partsShipping !== undefined && <Row label="Frete (interno)" value={formatPrice(so.partsShipping)} />}
           {so.supplier && <Row label="Fornecedor (interno)" value={so.supplier} />}
           {warranty > 0 && <Row label="Retornos em garantia (interno)" value={formatPrice(warranty)} />}
-          {so.price !== undefined && <Row label="Lucro estimado" value={formatPrice(profit)} strong danger={profit < 0} />}
+          {so.partsLostOn ? (
+            <Row label={`Perda em peças e frete (${formatDay(so.partsLostOn)})`} value={formatPrice(costs)} strong danger />
+          ) : (
+            so.price !== undefined && so.status !== "cancelado" && so.status !== "sem-conserto" && <Row label="Lucro estimado" value={formatPrice(profit)} strong danger={profit < 0} />
+          )}
         </dl>
       </div>
     </Card>
@@ -287,10 +309,12 @@ type PayItem = ReturnType<typeof resolvePayments>["items"][number];
 type Confirmed = ReturnType<typeof paymentsToSave>;
 type MachinePaid = { account: string; paymentId: string; methodId: string; amount: number };
 
-function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceStatus; data: AdminData }) {
+function StatusChanger({ so, next, data, stock }: { so: ServiceOrder; next?: ServiceStatus; data: AdminData; stock?: OrderStock }) {
   const [choice, setChoice] = useState<ServiceStatus>(next ?? so.status);
   const [note, setNote] = useState("");
   const [payments, setPayments] = useState<PayLine[]>(() => paymentLinesOf(so));
+  /** O que aconteceu com as peças, ao cancelar ou encerrar sem conserto. */
+  const [closing, setClosing] = useState<ClosingState>(emptyClosing);
   const action = useAction();
   const { terminals } = useTerminals();
   /** Conferindo o modo da maquininha antes de entregar. */
@@ -302,6 +326,10 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
   const needsPrice = choice === "entregue" && !so.price;
   // entregar lança o valor no caixa: antes, confirma como o cliente pagou
   const paying = choice === "entregue" && so.status !== "entregue" && so.price !== undefined && !isInCash(so, data);
+
+  const unrepaired = (s: ServiceStatus) => s === "sem-conserto" || s === "cancelado";
+  const stockLines = stock?.parts.filter((l) => !l.returnId) ?? [];
+  const asksParts = unrepaired(choice) && !unrepaired(so.status) && !isInCash(so, data) && (stockLines.length > 0 || (so.partsCost ?? 0) > 0);
 
   // alguma forma vai ser cobrada na maquininha ligada ao sistema
   const usesMachine = paying && payments.some((l) => chargesOnTerminal(data.paymentMethods.find((m) => m.id === l.methodId), terminals));
@@ -318,6 +346,13 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (checking) return;
+    if (asksParts || (unrepaired(choice) && so.stockCost > 0 && !stock)) {
+      if (!stock && so.stockCost > 0) return action.setError("As peças desta OS ainda não carregaram. Espere um pouco e tente de novo.");
+      const result = closingToSave(closing, so, stockLines);
+      if ("error" in result) return action.setError(result.error);
+      void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, undefined, result.parts));
+      return;
+    }
     let confirmed: Confirmed | undefined;
     let items: PayItem[] = [];
     if (paying) {
@@ -405,6 +440,11 @@ function StatusChanger({ so, next, data }: { so: ServiceOrder; next?: ServiceSta
           <button type="submit" disabled={choice === so.status || action.pending || checking} className={btn.primary}>
             <ArrowRight className="size-4" aria-hidden /> {action.pending || checking ? "Salvando…" : usesMachine ? "Cobrar e entregar" : "Atualizar"}
           </button>
+          {asksParts && (
+            <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
+              <PartsClosingFields so={so} lines={stockLines} value={closing} onChange={(c) => { setClosing(c); action.setError(""); }} />
+            </div>
+          )}
           {paying && (
             <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
               <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(so.price!)}?</p>

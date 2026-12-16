@@ -217,9 +217,13 @@ export type ServiceOrder = {
   /** Total que o cliente paga, já com desconto. */
   price?: number;
   payments: ServicePayment[];
-  /** Custo das peças. */
+  /** Custo das peças compradas para a OS (fora do estoque). */
   partsCost?: number;
   partsShipping?: number;
+  /** Custo das peças do estoque. */
+  stockCost: number;
+  /** Encerrada sem conserto: dia em que o custo que sobrou virou perda. */
+  partsLostOn?: string;
   supplier?: string;
   partType?: PartType;
   partAuthorized: boolean;
@@ -245,9 +249,37 @@ export type ServiceReturn = {
   part?: string;
   partCost: number;
   partShipping: number;
+  /** Custo das peças do estoque usadas. */
+  stockCost: number;
   /** Vazio = em andamento. */
   resolvedOn?: string;
   createdBy: string;
+};
+
+/** Peça do estoque usada numa OS ou num retorno. */
+export type PartLine = { partId: string; name: string; quantity: number; unitCost: number; /** O que dá para usar: o saldo mais o que já está aqui. */ max: number };
+
+/** O que aconteceu com as peças de uma OS que não foi consertada. */
+export type PartsClosing = {
+  /** Peças do estoque que voltam. */
+  back: string[];
+  /** Peça comprada para a OS. */
+  outside?:
+    | { outcome: "devolvida"; amount: number; received: boolean }
+    | { outcome: "estoque"; partId: string | null; partName: string; quantity: number }
+    | { outcome: "perdida" };
+};
+
+/** Peça devolvida ao fornecedor. */
+export type PartRefund = {
+  id: string;
+  orderId: string;
+  supplier: string | null;
+  cost: number;
+  amount: number;
+  createdAt: string;
+  /** Vazio = aguardando o reembolso. */
+  refundedOn: string | null;
 };
 
 export type FinanceType = "entrada" | "saida";
@@ -263,7 +295,7 @@ export type FinanceEntry = {
   amount: number;
   date: string; // ISO
   /** Lançamento automático gerado por um pedido ou OS. */
-  ref?: { kind: "pedido" | "os" | "devolucao" | "taxa"; id: string; number: number };
+  ref?: { kind: "pedido" | "os" | "devolucao" | "taxa" | "reembolso"; id: string; number: number };
   /** Venda no balcão: produtos vendidos (saíram do estoque). */
   items?: OrderItem[];
 };

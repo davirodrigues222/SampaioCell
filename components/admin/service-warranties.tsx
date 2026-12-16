@@ -8,11 +8,12 @@ import { formatPrice } from "@/lib/format";
 import { warrantyEnd } from "@/lib/warranty";
 import { dayKey, formatDay, moneyInput, parseMoney } from "@/lib/admin/format";
 import type { Tone } from "@/lib/admin/labels";
-import { fetchWarranties, useDebounced, useRemote, type WarrantyFilter, type WarrantySummary } from "@/lib/admin/queries";
+import { fetchWarranties, useDebounced, useRemote, type OrderStock, type WarrantyFilter, type WarrantySummary } from "@/lib/admin/queries";
 import { adminActions, useAdminData } from "@/lib/admin/store";
-import type { ServiceOrder, ServiceReturn } from "@/lib/admin/types";
+import type { PartLine, ServiceOrder, ServiceReturn } from "@/lib/admin/types";
 import { confirmDialog } from "./dialogs";
 import { SearchBox } from "./orders";
+import { PartsPicker } from "./parts-picker";
 import { useAction } from "./use-action";
 import { AdminLoading, Badge, Card, ChoiceGroup, EmptyState, Field, FilterPills, ListFooter, LoadFailed, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
@@ -122,7 +123,7 @@ function WarrantyRow({ w, registering, onRegister }: { w: WarrantySummary; regis
       </div>
       {registering && w.deliveredAt && (
         <div className="border-t border-line bg-text/3">
-          <ReturnForm orderId={w.id} deliveredOn={dayKey(w.deliveredAt)} endsOn={w.endsOn} onClose={() => onRegister(null)} />
+          <ReturnForm orderId={w.id} deliveredOn={dayKey(w.deliveredAt)} endsOn={w.endsOn} lines={[]} onClose={() => onRegister(null)} />
         </div>
       )}
     </li>
@@ -131,7 +132,8 @@ function WarrantyRow({ w, registering, onRegister }: { w: WarrantySummary; regis
 
 /* ---------- Registrar / editar ---------- */
 
-function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderId: string; deliveredOn: string; endsOn: string; current?: ServiceReturn; onClose: () => void }) {
+/** `lines` vazio: não deu para carregar as peças do estoque; ficam como estão. */
+function ReturnForm({ orderId, deliveredOn, endsOn, current, lines, onClose }: { orderId: string; deliveredOn: string; endsOn: string; current?: ServiceReturn; lines?: PartLine[]; onClose: () => void }) {
   const today = dayKey(new Date());
   const lastDay = endsOn < today ? endsOn : today;
   const [v, setV] = useState({
@@ -142,6 +144,7 @@ function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderI
     shipping: current?.partShipping ? moneyInput(current.partShipping) : "",
     status: current?.resolvedOn ? "resolvido" : "andamento",
     resolvedOn: current?.resolvedOn ?? today,
+    parts: lines,
   });
   const action = useAction();
   const set = (patch: Partial<typeof v>) => setV((p) => ({ ...p, ...patch }));
@@ -170,6 +173,7 @@ function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderI
         partCost,
         partShipping,
         resolvedOn: resolved ? v.resolvedOn : undefined,
+        parts: v.parts?.map((l) => ({ partId: l.partId, quantity: l.quantity })),
       }),
     );
     if (saved) onClose();
@@ -187,7 +191,12 @@ function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderI
       <Field label="Defeito apresentado *" className="sm:col-span-2">
         <textarea value={v.problem} onChange={(e) => set({ problem: e.target.value })} autoFocus className={textareaClass} />
       </Field>
-      <Field label="Custo da peça (R$)">
+      {v.parts && (
+        <div className="sm:col-span-2">
+          <PartsPicker id={`retorno-pecas-${current?.id ?? "novo"}`} lines={v.parts} onChange={(parts) => set({ parts })} />
+        </div>
+      )}
+      <Field label="Custo de outra peça (R$)" hint="Fora do estoque.">
         <input value={v.cost} onChange={(e) => set({ cost: e.target.value })} inputMode="decimal" placeholder="0,00" autoComplete="off" className={`${inputClass} tabular-nums`} />
       </Field>
       <Field label="Frete (R$)">
@@ -207,7 +216,7 @@ function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderI
           <input type="date" value={v.resolvedOn} min={v.returnedOn} max={today} onChange={(e) => set({ resolvedOn: e.target.value })} className={inputClass} />
         </Field>
       )}
-      <p className="text-sm text-muted sm:col-span-2">O custo e o frete saem do lucro no mês do retorno. Não lança nada no caixa: se pagou a peça agora, lance a saída no Caixa.</p>
+      <p className="text-sm text-muted sm:col-span-2">As peças e o frete saem do lucro no mês do retorno. Não lança nada no caixa: se pagou uma peça agora, lance a saída no Caixa.</p>
       {action.error && <p role="alert" className="text-sm font-medium text-red-700 sm:col-span-2 dark:text-red-300">{action.error}</p>}
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button type="submit" disabled={action.pending} className={btn.primary}>{action.pending ? "Salvando…" : "Salvar retorno"}</button>
@@ -219,10 +228,10 @@ function ReturnForm({ orderId, deliveredOn, endsOn, current, onClose }: { orderI
 
 /* ---------- Na OS ---------- */
 
-export const returnsCost = (returns: ServiceReturn[]) => returns.reduce((sum, r) => sum + r.partCost + r.partShipping, 0);
+export const returnsCost = (returns: ServiceReturn[]) => returns.reduce((sum, r) => sum + r.partCost + r.partShipping + r.stockCost, 0);
 
 /** Retornos da OS, com o custo total. Aparece depois da entrega. */
-export function ReturnsCard({ so, returns, error }: { so: ServiceOrder; returns?: ServiceReturn[]; error?: string }) {
+export function ReturnsCard({ so, returns, stock, error }: { so: ServiceOrder; returns?: ServiceReturn[]; stock?: OrderStock; error?: string }) {
   const [editing, setEditing] = useState<string | null>(null); // id, ou "novo"
   const action = useAction();
   const delivered = so.status === "entregue" && so.deliveredAt;
@@ -234,7 +243,7 @@ export function ReturnsCard({ so, returns, error }: { so: ServiceOrder; returns?
   const close = () => setEditing(null);
 
   const remove = async (r: ServiceReturn) => {
-    const sure = await confirmDialog({ title: "Apagar este retorno?", message: "O custo dele volta para o lucro do mês. Não dá para desfazer.", confirmLabel: "Apagar", danger: true });
+    const sure = await confirmDialog({ title: "Apagar este retorno?", message: `O custo dele volta para o lucro do mês${r.stockCost > 0 ? " e as peças voltam ao estoque" : ""}. Não dá para desfazer.`, confirmLabel: "Apagar", danger: true });
     if (sure) await action.run(() => adminActions.deleteServiceReturn(r.id));
   };
 
@@ -252,7 +261,7 @@ export function ReturnsCard({ so, returns, error }: { so: ServiceOrder; returns?
       {error && <LoadFailed message={error} className="m-4" />}
       {editing === "novo" && (
         <div className="border-b border-line bg-text/3">
-          <ReturnForm orderId={so.id} deliveredOn={deliveredOn} endsOn={endsOn} onClose={close} />
+          <ReturnForm orderId={so.id} deliveredOn={deliveredOn} endsOn={endsOn} lines={[]} onClose={close} />
         </div>
       )}
       {returns?.length ? (
@@ -261,7 +270,7 @@ export function ReturnsCard({ so, returns, error }: { so: ServiceOrder; returns?
             {returns.map((r) =>
               editing === r.id ? (
                 <li key={r.id} className="bg-text/3">
-                  <ReturnForm orderId={so.id} deliveredOn={deliveredOn} endsOn={endsOn} current={r} onClose={close} />
+                  <ReturnForm orderId={so.id} deliveredOn={deliveredOn} endsOn={endsOn} current={r} lines={stock?.parts.filter((l) => l.returnId === r.id)} onClose={close} />
                 </li>
               ) : (
                 <li key={r.id} className="space-y-2 px-4 py-4 text-sm md:px-5">
@@ -271,7 +280,8 @@ export function ReturnsCard({ so, returns, error }: { so: ServiceOrder; returns?
                   </div>
                   <p className="whitespace-pre-line">{r.problem}</p>
                   <p className="text-muted">
-                    {r.part ? `Peça: ${r.part}` : "Sem troca de peça"}
+                    {[r.part, ...(stock?.parts ?? []).filter((l) => l.returnId === r.id).map((l) => `${l.quantity} × ${l.name} do estoque`)].filter(Boolean).join(" + ") || "Sem troca de peça"}
+                    {r.stockCost > 0 && ` · estoque ${formatPrice(r.stockCost)}`}
                     {r.partCost > 0 && ` · custo ${formatPrice(r.partCost)}`}
                     {r.partShipping > 0 && ` · frete ${formatPrice(r.partShipping)}`}
                     {` · registrado por ${r.createdBy}`}

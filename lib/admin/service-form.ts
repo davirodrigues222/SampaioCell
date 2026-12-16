@@ -3,7 +3,7 @@ import { resolvePayments, emptyPayLine, paymentsToSave, type PayLine } from "./f
 import { addBusinessDays, dayKey, moneyInput, parseMoney } from "./format";
 import { checklistItems } from "./labels";
 import type { ServiceOrderInput } from "./store";
-import type { AdminData, AdminUser, Approval, CheckValue, PartType, ServiceOrder, WarrantyType } from "./types";
+import type { AdminData, AdminUser, Approval, CheckValue, PartLine, PartType, ServiceOrder, WarrantyType } from "./types";
 
 export type Checklist = Record<string, CheckValue>;
 
@@ -33,6 +33,8 @@ export type FormState = {
   partsCost: string;
   partsShipping: string;
   supplier: string;
+  /** Peças do estoque; vazio = não deu para carregar, então não muda nada ao salvar. */
+  parts?: PartLine[];
   partType: PartType | "";
   partAuthorized: boolean;
   approval: Approval | "";
@@ -70,6 +72,7 @@ export function newForm(user: AdminUser): FormState {
     partsCost: "",
     partsShipping: "",
     supplier: "",
+    parts: [],
     partType: "sem-troca",
     partAuthorized: false,
     approval: "aguardando",
@@ -85,7 +88,7 @@ export function paymentLinesOf(so: ServiceOrder): PayLine[] {
     : [emptyPayLine];
 }
 
-export function formFrom(so: ServiceOrder): FormState {
+export function formFrom(so: ServiceOrder, parts?: PartLine[]): FormState {
   return {
     name: so.customer.name,
     phone: so.customer.phone,
@@ -111,6 +114,7 @@ export function formFrom(so: ServiceOrder): FormState {
     partsCost: moneyInput(so.partsCost),
     partsShipping: moneyInput(so.partsShipping),
     supplier: so.supplier ?? "",
+    parts,
     partType: so.partType ?? "",
     partAuthorized: so.partAuthorized,
     approval: so.approval ?? "",
@@ -134,7 +138,8 @@ export function totals(v: FormState, data: AdminData) {
   const discount = v.discountKind === "pct" ? cents((subtotal * amountOf(v.discount)) / 100) : amountOf(v.discount);
   const total = Math.max(cents(subtotal - discount), 0);
   const pay = resolvePayments(v.payments, data.paymentMethods, total);
-  const costs = cents(amountOf(v.partsCost) + amountOf(v.partsShipping));
+  const stock = cents((v.parts ?? []).reduce((sum, l) => sum + l.quantity * l.unitCost, 0));
+  const costs = cents(amountOf(v.partsCost) + amountOf(v.partsShipping) + stock);
   // o cliente paga o total + a taxa repassada (se houver); a loja fica com o que sobra das taxas
   const charged = cents(total + pay.surcharge);
   const net = cents(charged - pay.fees);
@@ -223,6 +228,7 @@ export function toInput(v: FormState, data: AdminData, isNew: boolean): ServiceO
     partsCost: parseMoney(v.partsCost) ?? null,
     partsShipping: parseMoney(v.partsShipping) ?? null,
     supplier: v.supplier,
+    ...(v.parts && { parts: v.parts.map((l) => ({ partId: l.partId, quantity: l.quantity })) }),
     partType: v.partType || null,
     partAuthorized: v.partAuthorized && needsAuthorization(v.partType),
     approval: v.approval || null,

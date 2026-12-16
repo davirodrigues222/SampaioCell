@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Boxes,
   CirclePlus,
+  Cpu,
   LayoutDashboard,
   Menu,
   Package,
@@ -77,6 +78,7 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
         title: "Cadastros",
         items: [
           { href: "/admin/assistencia/servicos", label: "Serviços", icon: Tags },
+          { href: "/admin/assistencia/pecas", label: "Peças", icon: Cpu },
           { href: "/admin/assistencia/fornecedores", label: "Fornecedores", icon: Truck },
         ],
       },

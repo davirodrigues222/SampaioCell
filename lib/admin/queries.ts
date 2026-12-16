@@ -7,7 +7,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { check, errorMessage, toFinance, toReturn, useAdminData } from "./store";
-import type { FinanceArea, FinanceEntry, ServiceStatus } from "./types";
+import type { FinanceArea, FinanceEntry, PartLine, PartRefund, ServiceStatus } from "./types";
 
 /**
  * Busca no banco e busca de novo quando `key` muda ou quando o painel recarrega
@@ -78,6 +78,10 @@ export type ServiceDashboardData = {
   warrantyCost: number;
   /** Retornos em garantia em andamento. */
   openReturns: number;
+  /** Peças no estoque mínimo ou abaixo. */
+  lowParts: number;
+  /** Reembolsos de fornecedor a receber. */
+  pendingRefunds: number;
   attention: ServiceOrderSummary[];
 };
 
@@ -161,6 +165,75 @@ export async function fetchReturns(orderId: string) {
   return check(
     await supabaseBrowser().from("service_returns").select("*").eq("service_order_id", orderId).order("returned_on", { ascending: false }).order("created_at", { ascending: false }),
   ).map(toReturn);
+}
+
+/* ---------- Estoque de peças ---------- */
+
+export type PartFilter = "todas" | "repor" | "baixo" | "zeradas" | "inativas";
+export type PartSort = "nome" | "quantidade" | "valor";
+export type PartSummary = {
+  id: string;
+  name: string;
+  models: string | null;
+  code: string | null;
+  category: string | null;
+  quantity: number;
+  minStock: number;
+  /** Custo médio de uma unidade. */
+  cost: number;
+  active: boolean;
+};
+
+export async function fetchParts(q: { filter: PartFilter; search: string; category: string; sort: PartSort; limit: number }) {
+  return check(
+    await supabaseBrowser().rpc("repair_part_list", { p_filter: q.filter, p_search: q.search || null, p_category: q.category || null, p_sort: q.sort, p_limit: q.limit }),
+  ) as { total: number; stats: { registered: number; low: number; out: number; value: number }; categories: string[]; items: PartSummary[] };
+}
+
+export type PartMove = {
+  id: number;
+  at: string;
+  by: string;
+  kind: "entrada" | "ajuste" | "os" | "devolucao";
+  delta: number;
+  /** Saldo depois do movimento. */
+  balance: number;
+  unitCost: number;
+  reason: string | null;
+  supplier: string | null;
+  orderId: string | null;
+  orderNumber: number | null;
+};
+export type PartRecord = PartSummary & { notes: string | null; supplier: string | null; totalMoves: number; moves: PartMove[] };
+
+/** Peça com os movimentos mais recentes; `null` se não existe. */
+export async function fetchPart(id: string, limit: number) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return check(await supabaseBrowser().rpc("repair_part_record", { p_id: id, p_limit: limit })) as PartRecord | null;
+}
+
+/** Peças do estoque de uma OS (`returnId` = usadas num retorno) e as devolvidas ao fornecedor. */
+export async function fetchOrderStock(orderId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return { parts: [], refunds: [] };
+  const raw = check(await supabaseBrowser().rpc("service_order_stock", { p_order: orderId })) as {
+    parts: (Omit<PartLine, "max"> & { returnId: string | null; available: number })[];
+    refunds: PartRefund[];
+  };
+  return { parts: raw.parts.map(({ available, ...l }) => ({ ...l, max: available + l.quantity })), refunds: raw.refunds };
+}
+
+export type OrderStock = Awaited<ReturnType<typeof fetchOrderStock>>;
+
+export type RefundFilter = "aguardando" | "recebidas" | "todas";
+
+export async function fetchPartRefunds(q: { filter: RefundFilter; search: string; limit: number }) {
+  return check(await supabaseBrowser().rpc("part_refund_list", { p_filter: q.filter, p_search: q.search || null, p_limit: q.limit })) as {
+    total: number;
+    counts: Record<RefundFilter, number>;
+    /** Soma do que falta receber. */
+    pending: number;
+    items: (PartRefund & { number: number; device: string })[];
+  };
 }
 
 /* ---------- Clientes, serviços e fornecedores ---------- */

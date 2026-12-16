@@ -22,12 +22,13 @@ import {
   type FormState,
   type Problem,
 } from "@/lib/admin/service-form";
-import { fetchCustomer, fetchCustomers, useDebounced, useRemote } from "@/lib/admin/queries";
+import { fetchCustomer, fetchCustomers, fetchOrderStock, useDebounced, useRemote } from "@/lib/admin/queries";
 import { uploadServicePhotos } from "@/lib/admin/service-photos";
 import { useAdminUser } from "@/lib/admin/session";
 import { adminActions, errorMessage, useAdminData, useServiceOrder } from "@/lib/admin/store";
-import type { AdminData, AdminUser, Approval, CheckValue, PartType, ServiceOrder } from "@/lib/admin/types";
+import type { AdminData, AdminUser, Approval, CheckValue, PartLine, PartType, ServiceOrder } from "@/lib/admin/types";
 import { Combobox } from "./combobox";
+import { PartsPicker } from "./parts-picker";
 import { PaymentLines } from "./payment-lines";
 import { PhotoPicker, type PickedPhoto } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
@@ -126,14 +127,20 @@ function CreatedScreen({ created, onAnother }: { created: Created; onAnother: ()
 /* ---------- Editar OS ---------- */
 
 export function EditServiceOrder({ id }: { id: string }) {
+  // formulário novo a cada entrada: as peças do estoque precisam ser as de agora
+  return <EditServiceOrderSession key={`${useRouter().bfcacheId}-${id}`} id={id} />;
+}
+
+function EditServiceOrderSession({ id }: { id: string }) {
   const router = useRouter();
   const { data, so, loading, error } = useServiceOrder(id);
-  if (!data || loading) return <AdminLoading />;
+  const stock = useRemote(id, () => fetchOrderStock(id));
+  if (!data || loading || stock.loading) return <AdminLoading />;
   if (!so) return <ServiceOrderNotFound error={error} />;
   return (
     <>
       <PageTitle title={`Editar OS #${so.number}`} back={{ href: `/admin/os/${id}`, label: `OS #${so.number}` }} />
-      <ServiceOrderForm key={router.bfcacheId} so={so} onSaved={() => router.replace(`/admin/os/${id}`)} />
+      <ServiceOrderForm so={so} parts={stock.value?.parts.filter((l) => !l.returnId)} onSaved={() => router.replace(`/admin/os/${id}`)} />
     </>
   );
 }
@@ -160,15 +167,15 @@ const warrantyShortcuts = ["90", "180", "365"];
 
 const isPhone = () => window.matchMedia("(max-width: 767.98px)").matches;
 
-function ServiceOrderForm({ so, prefill, onSaved }: { so?: ServiceOrder; prefill?: Prefill; onSaved: OnSaved }) {
+function ServiceOrderForm({ so, parts, prefill, onSaved }: { so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; onSaved: OnSaved }) {
   const data = useAdminData();
   const user = useAdminUser();
   if (!data || !user) return <AdminLoading />;
-  return <FormBody data={data} user={user} so={so} prefill={prefill} onSaved={onSaved} />;
+  return <FormBody data={data} user={user} so={so} parts={parts} prefill={prefill} onSaved={onSaved} />;
 }
 
-function FormBody({ data, user, so, prefill, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; prefill?: Prefill; onSaved: OnSaved }) {
-  const [v, setV] = useState<FormState>(() => (so ? formFrom(so) : { ...newForm(user), ...prefill }));
+function FormBody({ data, user, so, parts, prefill, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; onSaved: OnSaved }) {
+  const [v, setV] = useState<FormState>(() => (so ? formFrom(so, parts) : { ...newForm(user), ...prefill }));
   const [clientSearch, setClientSearch] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [step, setStep] = useState(1);
@@ -448,15 +455,22 @@ function FormBody({ data, user, so, prefill, onSaved }: { data: AdminData; user:
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <SectionTitle title="Custos internos" note="O cliente não vê." />
-                <Field label="Custo da peça (R$)">
+                <div className="sm:col-span-2">
+                  {v.parts ? (
+                    <PartsPicker id="os-pecas" lines={v.parts} onChange={(lines) => set({ parts: lines })} locked={locked || (!!so && closedServiceStatuses.includes(so.status))} />
+                  ) : (
+                    <p className="text-sm text-muted">Não deu para carregar as peças do estoque. Elas ficam como estão ao salvar.</p>
+                  )}
+                </div>
+                <Field label="Outras peças (fora do estoque)" hint="Custo em R$ da peça pedida só para esta OS.">
                   <input id="os-custo" value={v.partsCost} onChange={(e) => set({ partsCost: e.target.value })} inputMode="decimal" placeholder="0,00" autoComplete="off" className={`${inputClass} tabular-nums`} />
                 </Field>
-                <Field label="Frete da peça (R$)">
+                <Field label="Frete (R$)">
                   <input id="os-frete" value={v.partsShipping} onChange={(e) => set({ partsShipping: e.target.value })} inputMode="decimal" placeholder="0,00" autoComplete="off" className={`${inputClass} tabular-nums`} />
                 </Field>
                 <Combobox
                   id="os-fornecedor"
-                  label="Fornecedor da peça"
+                  label="Fornecedor (outras peças)"
                   hint={newSupplier ? "Fornecedor novo: vai ser cadastrado ao salvar a OS." : "Escolha um cadastrado ou digite o nome de um novo."}
                   value={v.supplier}
                   onChange={(supplier) => set({ supplier })}
@@ -544,7 +558,7 @@ function FormBody({ data, user, so, prefill, onSaved }: { data: AdminData; user:
               )}
               <Row label="Taxas" value={`− ${formatPrice(t.pay.fees)}`} />
               <Row label="Líquido" value={formatPrice(t.net)} />
-              <Row label="Custos (peça + frete)" value={`− ${formatPrice(t.costs)}`} />
+              <Row label="Custos (peças + frete)" value={`− ${formatPrice(t.costs)}`} />
               <Row
                 label="Lucro estimado"
                 value={`${formatPrice(t.profit)}${t.charged > 0 ? ` (${Math.round((t.profit / t.charged) * 100)}%)` : ""}`}

@@ -18,6 +18,7 @@ import type {
   FinanceEntry,
   Order,
   OrderStatus,
+  PartsClosing,
   PaymentSetting,
   RepairService,
   ServiceOrder,
@@ -190,6 +191,8 @@ function toService(r: any): ServiceOrder {
     })),
     partsCost: num(r.parts_cost),
     partsShipping: num(r.parts_shipping),
+    stockCost: Number(r.stock_cost ?? 0),
+    partsLostOn: r.parts_lost_on ?? undefined,
     supplier: r.parts_supplier ?? undefined,
     partType: r.part_type ?? undefined,
     partAuthorized: !!r.part_authorized,
@@ -216,6 +219,7 @@ export function toReturn(r: any): ServiceReturn {
     part: r.part ?? undefined,
     partCost: Number(r.part_cost),
     partShipping: Number(r.part_shipping),
+    stockCost: Number(r.stock_cost ?? 0),
     resolvedOn: r.resolved_on ?? undefined,
     createdBy: r.created_by,
   };
@@ -250,7 +254,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0018_garantias_retornos.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0019_estoque_pecas.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -448,6 +452,8 @@ async function afterCatalogChange() {
 
 /* ---------- Ações ---------- */
 
+type PartQuantity = { partId: string; quantity: number };
+
 /** Dados da Nova OS / edição, no formato que a função save_service_order do banco espera. */
 export type ServiceOrderInput = {
   customerName: string;
@@ -476,6 +482,8 @@ export type ServiceOrderInput = {
   partsCost: number | null;
   partsShipping: number | null;
   supplier: string;
+  /** Peças do estoque; sem isto, ficam como estão. */
+  parts?: PartQuantity[];
   partType: string | null;
   partAuthorized: boolean;
   approval: string | null;
@@ -598,10 +606,10 @@ export const adminActions = {
     await reloadAdminData();
   },
 
-  /** Ao entregar, `payments` é a forma de pagamento confirmada na hora. */
-  async setServiceStatus(id: string, status: ServiceStatus, note?: string, payments?: ServiceOrderInput["payments"]) {
+  /** Ao entregar, `payments` é a forma de pagamento confirmada na hora. Ao cancelar, `parts` é o destino das peças. */
+  async setServiceStatus(id: string, status: ServiceStatus, note?: string, payments?: ServiceOrderInput["payments"], parts?: PartsClosing) {
     check(
-      await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null, p_payments: payments ?? null }),
+      await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null, p_payments: payments ?? null, p_parts: parts ?? null }),
     );
     await reloadAdminData();
   },
@@ -656,23 +664,52 @@ export const adminActions = {
   },
 
   /** Registra (sem id) ou edita um retorno em garantia. O banco confere a OS e o prazo. */
-  async saveServiceReturn(r: Omit<ServiceReturn, "id" | "createdBy"> & { id?: string }) {
-    const row = {
-      service_order_id: r.orderId,
-      returned_on: r.returnedOn,
-      problem: r.problem.trim(),
-      part: r.part?.trim() || null,
-      part_cost: r.partCost,
-      part_shipping: r.partShipping,
-      resolved_on: r.resolvedOn ?? null,
-    };
-    const table = supabaseBrowser().from("service_returns");
-    check(r.id ? await table.update(row).eq("id", r.id) : await table.insert(row));
+  async saveServiceReturn({ id, ...r }: Omit<ServiceReturn, "id" | "createdBy" | "stockCost"> & { id?: string; parts?: PartQuantity[] }) {
+    const { orderId, returnedOn, problem, part, partCost, partShipping, resolvedOn, parts } = r;
+    check(await supabaseBrowser().rpc("save_service_return", { p_id: id ?? null, p_data: { orderId, returnedOn, problem, part, partCost, partShipping, resolvedOn, parts } }));
     await reloadAdminData();
   },
 
   async deleteServiceReturn(id: string) {
-    check(await supabaseBrowser().from("service_returns").delete().eq("id", id));
+    check(await supabaseBrowser().rpc("delete_service_return", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  /* Estoque de peças */
+  /** Cadastra (sem id) ou edita a peça e devolve o id. Quantidade e custo só valem no cadastro. */
+  async saveRepairPart(
+    id: string | null,
+    input: { name: string; models: string; code: string; category: string; supplier: string; minStock: number; notes: string; active: boolean; quantity?: number; cost?: number },
+  ) {
+    const saved = check(await supabaseBrowser().rpc("save_repair_part", { p_id: id, p_data: input })) as string;
+    await reloadAdminData();
+    return saved;
+  },
+
+  async deleteRepairPart(id: string) {
+    checkUnique(await supabaseBrowser().from("repair_parts").delete().eq("id", id), { inUse: "Esta peça já teve movimento. Em vez de apagar, desative em Editar." });
+    await reloadAdminData();
+  },
+
+  async addPartEntry(id: string, e: { quantity: number; cost: number; supplier: string; reason: string }) {
+    check(await supabaseBrowser().rpc("repair_part_entry", { p_id: id, p_quantity: e.quantity, p_cost: e.cost, p_supplier: e.supplier, p_reason: e.reason }));
+    await reloadAdminData();
+  },
+
+  async adjustPart(id: string, a: { counted: number; reason: string; cost?: number }) {
+    check(await supabaseBrowser().rpc("repair_part_adjust", { p_id: id, p_counted: a.counted, p_reason: a.reason, p_cost: a.cost ?? null }));
+    await reloadAdminData();
+  },
+
+  /** O fornecedor devolveu o dinheiro (0 = não devolveu nada): entra no caixa uma vez só. */
+  async settlePartRefund(id: string, amount: number) {
+    check(await supabaseBrowser().rpc("settle_part_refund", { p_id: id, p_amount: amount }));
+    await reloadAdminData();
+  },
+
+  /** Desfaz o recebimento ou, se ainda aguardava, a devolução. */
+  async undoPartRefund(id: string) {
+    check(await supabaseBrowser().rpc("undo_part_refund", { p_id: id }));
     await reloadAdminData();
   },
 

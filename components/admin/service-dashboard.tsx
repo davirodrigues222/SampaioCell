@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, ChevronRight, CircleCheck, Hourglass, PackageSearch, Pencil, Plus, RotateCcw, Target, TrendingUp, Wallet, Wrench } from "lucide-react";
+import { CalendarClock, ChevronRight, CircleCheck, Cpu, Hourglass, PackageSearch, Pencil, Plus, RotateCcw, Target, TrendingUp, Undo2, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatMonth, moneyInput, parseMoney } from "@/lib/admin/format";
 import { fetchServiceDashboard, useRemote, type ServiceDashboardData } from "@/lib/admin/queries";
@@ -66,16 +66,9 @@ export function ServiceDashboard() {
             />
           </div>
 
-          {d.openReturns > 0 && (
-            <Link
-              href="/admin/assistencia/garantias?filtro=retorno"
-              className="pressable mt-4 flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3 font-semibold shadow-soft hover:border-text/25 md:px-5"
-            >
-              <RotateCcw className="size-5 text-accent" aria-hidden />
-              <span className="flex-1">{d.openReturns === 1 ? "1 retorno em garantia em andamento" : `${d.openReturns} retornos em garantia em andamento`}</span>
-              <ChevronRight className="size-4 text-muted" aria-hidden />
-            </Link>
-          )}
+          <Notice count={d.openReturns} one="retorno em garantia em andamento" many="retornos em garantia em andamento" icon={RotateCcw} href="/admin/assistencia/garantias?filtro=retorno" />
+          <Notice count={d.lowParts} one="peça para repor" many="peças para repor" icon={Cpu} href="/admin/assistencia/pecas?filtro=repor" />
+          <Notice count={d.pendingRefunds} one="reembolso de fornecedor a receber" many="reembolsos de fornecedor a receber" icon={Undo2} href="/admin/assistencia/pecas/devolucoes" />
 
           <GoalCard d={d} />
 
@@ -104,6 +97,18 @@ export function ServiceDashboard() {
         </>
       )}
     </>
+  );
+}
+
+/** Aviso com link; some quando não há nada. */
+function Notice({ count, one, many, icon: Icon, href }: { count: number; one: string; many: string; icon: LucideIcon; href: string }) {
+  if (!count) return null;
+  return (
+    <Link href={href} className="pressable mt-4 flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3 font-semibold shadow-soft hover:border-text/25 md:px-5">
+      <Icon className="size-5 text-accent" aria-hidden />
+      <span className="flex-1">{count} {count === 1 ? one : many}</span>
+      <ChevronRight className="size-4 text-muted" aria-hidden />
+    </Link>
   );
 }
 
