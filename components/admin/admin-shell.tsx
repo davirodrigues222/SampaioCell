@@ -13,6 +13,7 @@ import {
   Package,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Tags,
   Truck,
   Users,
@@ -69,6 +70,7 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
         items: [
           { href: "/admin/os", label: "Ordens de serviço", icon: Wrench },
           { href: "/admin/assistencia/clientes", label: "Clientes", icon: Users },
+          { href: "/admin/assistencia/garantias", label: "Garantias", icon: ShieldCheck },
         ],
       },
       {

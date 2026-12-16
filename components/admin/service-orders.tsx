@@ -18,8 +18,9 @@ import {
   serviceStatus,
 } from "@/lib/admin/labels";
 import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
+import { fetchReturns, useRemote } from "@/lib/admin/queries";
 import { adminActions, useServiceOrder } from "@/lib/admin/store";
-import type { AdminData, CardMatch, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
+import type { AdminData, CardMatch, ServiceOrder, ServiceReturn, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
 import { CardCheck, serviceRows } from "./card-check";
 import { PaymentLines } from "./payment-lines";
@@ -27,6 +28,7 @@ import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerm
 import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
+import { ReturnsCard, returnsCost } from "./service-warranties";
 import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
@@ -34,6 +36,7 @@ import { AdminLoading, Badge, Card, Field, PageTitle, btn, inputClass, textareaC
 
 export function ServiceOrderDetail({ id }: { id: string }) {
   const { data, so, loading, error } = useServiceOrder(id);
+  const returns = useRemote(id, () => fetchReturns(id));
   if (!data || loading) return <AdminLoading />;
   if (!so) return <ServiceOrderNotFound error={error} />;
 
@@ -91,7 +94,9 @@ export function ServiceOrderDetail({ id }: { id: string }) {
             </dl>
           </Card>
 
-          <ValuesCard so={so} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
+          <ReturnsCard key={`retornos-${so.id}`} so={so} returns={returns.value} error={returns.error} />
+
+          <ValuesCard so={so} returns={returns.value ?? []} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
 
           {serviceRows(data, so).length > 0 && (
             <Card>
@@ -188,11 +193,12 @@ function PasswordInfo({ password }: { password?: string }) {
   );
 }
 
-function ValuesCard({ so, matches }: { so: ServiceOrder; matches: CardMatch[] }) {
+function ValuesCard({ so, returns, matches }: { so: ServiceOrder; returns: ServiceReturn[]; matches: CardMatch[] }) {
   const fees = so.payments.reduce((s, p) => s + p.fee, 0);
   const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
   const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0);
-  const profit = (so.price ?? 0) + surcharge - fees - costs;
+  const warranty = returnsCost(returns);
+  const profit = (so.price ?? 0) + surcharge - fees - costs - warranty;
   return (
     <Card title="Valores e orçamento">
       <div className="divide-y divide-line text-sm [&>*]:p-4 md:[&>*]:px-5">
@@ -234,6 +240,7 @@ function ValuesCard({ so, matches }: { so: ServiceOrder; matches: CardMatch[] })
           <Row label="Custo da peça (interno)" value={formatPrice(so.partsCost ?? 0)} />
           {so.partsShipping !== undefined && <Row label="Frete da peça (interno)" value={formatPrice(so.partsShipping)} />}
           {so.supplier && <Row label="Fornecedor (interno)" value={so.supplier} />}
+          {warranty > 0 && <Row label="Retornos em garantia (interno)" value={formatPrice(warranty)} />}
           {so.price !== undefined && <Row label="Lucro estimado" value={formatPrice(profit)} strong danger={profit < 0} />}
         </dl>
       </div>

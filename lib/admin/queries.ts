@@ -6,7 +6,7 @@
  */
 import { useEffect, useEffectEvent, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { check, errorMessage, toFinance, useAdminData } from "./store";
+import { check, errorMessage, toFinance, toReturn, useAdminData } from "./store";
 import type { FinanceArea, FinanceEntry, ServiceStatus } from "./types";
 
 /**
@@ -74,6 +74,10 @@ export type ServiceDashboardData = {
   revenue: number;
   profit: number;
   goal: number | null;
+  /** Custo dos retornos em garantia do mês (já descontado do lucro). */
+  warrantyCost: number;
+  /** Retornos em garantia em andamento. */
+  openReturns: number;
   attention: ServiceOrderSummary[];
 };
 
@@ -127,6 +131,36 @@ export async function fetchServiceList(q: ServiceListQuery) {
       p_limit: q.limit,
     }),
   ) as ServiceListResult;
+}
+
+/* ---------- Garantias ---------- */
+
+export type WarrantyFilter = "vigentes" | "a-vencer" | "vencidas" | "retorno" | "todas";
+export type WarrantySummary = ServiceOrderSummary & {
+  warrantyDays: number | null;
+  /** Último dia da garantia ("2026-12-16"). */
+  endsOn: string;
+  /** 0 = hoje é o último dia; negativo = vencida. */
+  daysLeft: number;
+  returns: number;
+  openReturns: number;
+  returnsCost: number;
+};
+
+export async function fetchWarranties(q: { filter: WarrantyFilter; search: string; limit: number }) {
+  return check(await supabaseBrowser().rpc("service_warranty_list", { p_filter: q.filter, p_search: q.search || null, p_limit: q.limit })) as {
+    total: number;
+    counts: Record<WarrantyFilter, number>;
+    items: WarrantySummary[];
+  };
+}
+
+/** Retornos em garantia de uma OS, do mais recente para o mais antigo. */
+export async function fetchReturns(orderId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return [];
+  return check(
+    await supabaseBrowser().from("service_returns").select("*").eq("service_order_id", orderId).order("returned_on", { ascending: false }).order("created_at", { ascending: false }),
+  ).map(toReturn);
 }
 
 /* ---------- Clientes, serviços e fornecedores ---------- */

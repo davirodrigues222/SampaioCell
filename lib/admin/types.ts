@@ -236,6 +236,20 @@ export type ServiceOrder = {
   history: { status: ServiceStatus; at: string; by: string; note?: string }[];
 };
 
+/** Aparelho que voltou na garantia (dias em "2026-12-16"). */
+export type ServiceReturn = {
+  id: string;
+  orderId: string;
+  returnedOn: string;
+  problem: string;
+  part?: string;
+  partCost: number;
+  partShipping: number;
+  /** Vazio = em andamento. */
+  resolvedOn?: string;
+  createdBy: string;
+};
+
 export type FinanceType = "entrada" | "saida";
 /** De qual caixa é o lançamento: loja (produtos e acessórios) ou assistência técnica (OS). */
 export type FinanceArea = "loja" | "assistencia";

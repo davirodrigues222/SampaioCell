@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, ChevronRight, CircleCheck, Hourglass, PackageSearch, Pencil, Plus, Target, TrendingUp, Wallet, Wrench } from "lucide-react";
+import { CalendarClock, ChevronRight, CircleCheck, Hourglass, PackageSearch, Pencil, Plus, RotateCcw, Target, TrendingUp, Wallet, Wrench } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatMonth, moneyInput, parseMoney } from "@/lib/admin/format";
 import { fetchServiceDashboard, useRemote, type ServiceDashboardData } from "@/lib/admin/queries";
@@ -60,11 +60,22 @@ export function ServiceDashboard() {
             <StatTile
               label="Lucro do mês"
               value={formatPrice(d.profit)}
-              hint="das OS, antes das despesas"
+              hint={d.warrantyCost > 0 ? `das OS, menos ${formatPrice(d.warrantyCost)} de garantias` : "das OS, antes das despesas"}
               icon={Target}
               href={`/admin/os?status=todas&data=entrega&periodo=${d.month}`}
             />
           </div>
+
+          {d.openReturns > 0 && (
+            <Link
+              href="/admin/assistencia/garantias?filtro=retorno"
+              className="pressable mt-4 flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3 font-semibold shadow-soft hover:border-text/25 md:px-5"
+            >
+              <RotateCcw className="size-5 text-accent" aria-hidden />
+              <span className="flex-1">{d.openReturns === 1 ? "1 retorno em garantia em andamento" : `${d.openReturns} retornos em garantia em andamento`}</span>
+              <ChevronRight className="size-4 text-muted" aria-hidden />
+            </Link>
+          )}
 
           <GoalCard d={d} />
 

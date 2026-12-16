@@ -21,6 +21,7 @@ import type {
   PaymentSetting,
   RepairService,
   ServiceOrder,
+  ServiceReturn,
   ServiceStatus,
   ServiceSupplier,
   StockMove,
@@ -206,6 +207,20 @@ function toService(r: any): ServiceOrder {
   };
 }
 
+export function toReturn(r: any): ServiceReturn {
+  return {
+    id: r.id,
+    orderId: r.service_order_id,
+    returnedOn: r.returned_on,
+    problem: r.problem,
+    part: r.part ?? undefined,
+    partCost: Number(r.part_cost),
+    partShipping: Number(r.part_shipping),
+    resolvedOn: r.resolved_on ?? undefined,
+    createdBy: r.created_by,
+  };
+}
+
 export function toFinance(r: any): FinanceEntry {
   return {
     id: r.id,
@@ -235,7 +250,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0017_clientes_fornecedores.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0018_garantias_retornos.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -637,6 +652,27 @@ export const adminActions = {
   async anonymizeServiceCustomer(id: string, serviceOrderIds: string[]) {
     for (const so of serviceOrderIds) await deleteServicePhotos(so);
     check(await supabaseBrowser().rpc("anonymize_service_customer", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  /** Registra (sem id) ou edita um retorno em garantia. O banco confere a OS e o prazo. */
+  async saveServiceReturn(r: Omit<ServiceReturn, "id" | "createdBy"> & { id?: string }) {
+    const row = {
+      service_order_id: r.orderId,
+      returned_on: r.returnedOn,
+      problem: r.problem.trim(),
+      part: r.part?.trim() || null,
+      part_cost: r.partCost,
+      part_shipping: r.partShipping,
+      resolved_on: r.resolvedOn ?? null,
+    };
+    const table = supabaseBrowser().from("service_returns");
+    check(r.id ? await table.update(row).eq("id", r.id) : await table.insert(row));
+    await reloadAdminData();
+  },
+
+  async deleteServiceReturn(id: string) {
+    check(await supabaseBrowser().from("service_returns").delete().eq("id", id));
     await reloadAdminData();
   },
 
