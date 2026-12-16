@@ -7,6 +7,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { check, errorMessage, toFinance, toReturn, useAdminData } from "./store";
+import type { DayRange } from "./reports";
 import type { FinanceArea, FinanceEntry, PartLine, PartRefund, ServiceStatus } from "./types";
 
 /**
@@ -82,6 +83,9 @@ export type ServiceDashboardData = {
   lowParts: number;
   /** Reembolsos de fornecedor a receber. */
   pendingRefunds: number;
+  /** Contas vencidas e as que vencem até daqui a 3 dias. */
+  lateBills: number;
+  dueBills: number;
   attention: ServiceOrderSummary[];
 };
 
@@ -234,6 +238,89 @@ export async function fetchPartRefunds(q: { filter: RefundFilter; search: string
     pending: number;
     items: (PartRefund & { number: number; device: string })[];
   };
+}
+
+/* ---------- Contas a pagar ---------- */
+
+export type BillFilter = "pagar" | "vencidas" | "pagas" | "todas";
+export type ServiceBill = {
+  id: string;
+  description: string;
+  category: string;
+  amount: number;
+  /** "2026-12-16" */
+  dueDate: string;
+  supplier: string | null;
+  method: string | null;
+  notes: string | null;
+  /** Vazio = a pagar. */
+  paidOn: string | null;
+  paidAmount: number | null;
+  /** Conta repetida: 2 de 12. */
+  seriesPos: number | null;
+  seriesTotal: number | null;
+  late: boolean;
+};
+
+/** `month` ("2026-12") é o do vencimento; vazio = todos. */
+export async function fetchBills(q: { filter: BillFilter; month: string; search: string; limit: number }) {
+  return check(await supabaseBrowser().rpc("service_bill_list", { p_filter: q.filter, p_month: q.month || null, p_search: q.search || null, p_limit: q.limit })) as {
+    total: number;
+    counts: Record<BillFilter, number>;
+    /** Em aberto, vencidas, que vencem em 7 dias e pagas (R$). */
+    sums: { open: number; late: number; week: number; paid: number };
+    items: ServiceBill[];
+  };
+}
+
+/* ---------- Relatórios ---------- */
+
+export type ReportTotals = Record<
+  "orders" | "revenue" | "fees" | "reversals" | "net" | "parts" | "warranty" | "profit" | "losses" | "expenses" | "result",
+  number
+>;
+export type ReportGroup = { name: string | null; count: number; revenue: number; profit: number };
+export type ServiceReport = {
+  current: ReportTotals;
+  previous: ReportTotals;
+  expenses: { name: string; total: number }[];
+  /** No caixa, mas fora do lucro. */
+  partsBought: number;
+  otherIncome: number;
+  payments: { name: string | null; count: number; revenue: number; fees: number }[];
+  services: ReportGroup[];
+  models: ReportGroup[];
+  technicians: ReportGroup[];
+};
+
+export async function fetchReport(current: DayRange, previous: DayRange) {
+  return check(
+    await supabaseBrowser().rpc("service_report", { p_from: current.from, p_to: current.to, p_prev_from: previous.from, p_prev_to: previous.to }),
+  ) as ServiceReport;
+}
+
+export type ReportOrderSort = "recentes" | "lucro" | "prejuizo";
+export type ReportOrder = {
+  id: string;
+  number: number;
+  deliveredOn: string;
+  customer: string;
+  device: string;
+  service: string | null;
+  technician: string | null;
+  payment: string | null;
+  revenue: number;
+  fees: number;
+  reversals: number;
+  parts: number;
+  profit: number;
+};
+
+/** `limit` nulo = todas, para exportar. */
+export async function fetchReportOrders(q: DayRange & { search: string; sort: ReportOrderSort; limit: number | null }) {
+  return check(
+    await supabaseBrowser().rpc("service_report_orders", { p_from: q.from, p_to: q.to, p_search: q.search || null, p_sort: q.sort, p_limit: q.limit }),
+  ) as { total: number; items: ReportOrder[] };
 }
 
 /* ---------- Clientes, serviços e fornecedores ---------- */

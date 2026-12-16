@@ -142,7 +142,7 @@ export const financeCategories = {
   },
   assistencia: {
     entrada: ["Assistência técnica", "Outras entradas"],
-    saida: ["Peças de reparo", "Ferramentas / equipamentos", "Taxas de cartão", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
+    saida: ["Peças de reparo", "Frete de peças", "Ferramentas / equipamentos", "Taxas de cartão", "Aluguel", "Energia", "Internet / telefone", "Frete", "Outras despesas"],
   },
 } as const;
 

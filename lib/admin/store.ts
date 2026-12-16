@@ -254,7 +254,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0019_estoque_pecas.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0020_contas_relatorios.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -710,6 +710,44 @@ export const adminActions = {
   /** Desfaz o recebimento ou, se ainda aguardava, a devolução. */
   async undoPartRefund(id: string) {
     check(await supabaseBrowser().rpc("undo_part_refund", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  /* Contas a pagar */
+  /** Cria (sem id) ou edita. `newId` evita conta repetida em clique duplo; `next` muda também as próximas da repetição. */
+  async saveBill(
+    id: string | null,
+    input: {
+      description: string;
+      category: string;
+      amount: number;
+      dueDate: string;
+      supplier: string;
+      method: string;
+      notes: string;
+      newId?: string;
+      repeat?: number;
+      paidOn?: string;
+      next?: boolean;
+    },
+  ) {
+    check(await supabaseBrowser().rpc("save_service_bill", { p_id: id, p_data: input }));
+    await reloadAdminData();
+  },
+
+  /** Lança uma saída só no caixa da assistência. */
+  async payBill(id: string, p: { paidOn: string; amount: number; method: string }) {
+    check(await supabaseBrowser().rpc("pay_service_bill", { p_id: id, p_paid_on: p.paidOn, p_amount: p.amount, p_method: p.method }));
+    await reloadAdminData();
+  },
+
+  async undoBillPayment(id: string) {
+    check(await supabaseBrowser().rpc("undo_service_bill_payment", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  async deleteBill(id: string, next: boolean) {
+    check(await supabaseBrowser().rpc("delete_service_bill", { p_id: id, p_next: next }));
     await reloadAdminData();
   },
 

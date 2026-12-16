@@ -7,12 +7,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Boxes,
+  ChartColumn,
   CirclePlus,
   Cpu,
   LayoutDashboard,
   Menu,
   Package,
   RefreshCw,
+  ReceiptText,
   Settings,
   ShieldCheck,
   Tags,
@@ -82,7 +84,14 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
           { href: "/admin/assistencia/fornecedores", label: "Fornecedores", icon: Truck },
         ],
       },
-      { title: "Financeiro", items: [{ href: "/admin/os/financeiro", label: "Caixa", icon: Wallet }] },
+      {
+        title: "Financeiro",
+        items: [
+          { href: "/admin/os/financeiro", label: "Caixa", icon: Wallet },
+          { href: "/admin/assistencia/contas", label: "Contas a pagar", icon: ReceiptText },
+          { href: "/admin/assistencia/relatorios", label: "Relatórios", icon: ChartColumn },
+        ],
+      },
       { items: [{ href: "/admin/assistencia/configuracoes", label: settings, icon: Settings }] },
     ],
     bar: [

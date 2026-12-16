@@ -295,7 +295,7 @@ export type FinanceEntry = {
   amount: number;
   date: string; // ISO
   /** Lançamento automático gerado por um pedido ou OS. */
-  ref?: { kind: "pedido" | "os" | "devolucao" | "taxa" | "reembolso"; id: string; number: number };
+  ref?: { kind: "pedido" | "os" | "devolucao" | "taxa" | "reembolso" | "conta"; id: string; number: number };
   /** Venda no balcão: produtos vendidos (saíram do estoque). */
   items?: OrderItem[];
 };

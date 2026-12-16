@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Plus, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { dayKey, formatDay, formatMonth, formatShortDate, monthKey } from "@/lib/admin/format";
+import { dayKey, formatDay, formatMonth, formatShortDate, monthKey, shiftMonth } from "@/lib/admin/format";
 import { financeAreas, financeCategories } from "@/lib/admin/labels";
 import { fetchFinanceMonth, useRemote } from "@/lib/admin/queries";
 import { adminActions } from "@/lib/admin/store";
@@ -13,12 +13,6 @@ import type { FinanceArea, FinanceEntry, FinanceType } from "@/lib/admin/types";
 import { AdminLoading, Card, EmptyState, Field, FilterPills, LoadFailed, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
 import { confirmDialog } from "./dialogs";
 import { runOrAlert, useAction } from "./use-action";
-
-function shiftMonth(key: string, by: number) {
-  const [y, m] = key.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + by, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
 
 /** Um caixa: o da loja (Financeiro) ou o da assistência. Abrir por um link começa com os filtros dele. */
 export function FinancePage({ area }: { area: FinanceArea }) {
@@ -92,6 +86,12 @@ function FinanceBook({ area }: { area: FinanceArea }) {
             </div>
           </div>
 
+          {area === "assistencia" && (
+            <p className="mt-3 px-1 text-sm text-muted">
+              Aqui é o dinheiro que entrou e saiu. Para ver o lucro, abra <Link href="/admin/assistencia/relatorios" className="font-semibold text-text underline">Relatórios</Link>.
+            </p>
+          )}
+
           <Card title="Entradas por dia" className="mt-4">
             <DailyChart month={month} entries={entries} />
           </Card>
@@ -135,7 +135,7 @@ function FinanceBook({ area }: { area: FinanceArea }) {
 
 function EntryRow({ entry: f }: { entry: FinanceEntry }) {
   // a taxa de cartão pode ser de uma venda ou de uma OS: o caixa diz qual
-  const href = !f.ref ? undefined : f.ref.kind === "reembolso" ? "/admin/assistencia/pecas/devolucoes" : `/admin/${f.area === "assistencia" ? "os" : "vendas"}/${f.ref.id}`;
+  const href = !f.ref ? undefined : f.ref.kind === "reembolso" ? "/admin/assistencia/pecas/devolucoes" : f.ref.kind === "conta" ? "/admin/assistencia/contas?filtro=pagas" : `/admin/${f.area === "assistencia" ? "os" : "vendas"}/${f.ref.id}`;
   return (
     <li className="flex min-h-16 items-center gap-3 px-4 py-2 md:px-5">
       <span className="hidden w-14 shrink-0 text-sm whitespace-nowrap text-muted tabular-nums sm:block">{formatShortDate(f.date)}</span>

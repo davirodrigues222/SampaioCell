@@ -21,6 +21,12 @@ export const dayKey = (iso: string | Date) => keyFmt.format(typeof iso === "stri
 /** "2026-12" — para agrupar por mês. */
 export const monthKey = (iso: string | Date) => dayKey(iso).slice(0, 7);
 
+/** "2026-12" e 1 → "2027-01". */
+export function shiftMonth(key: string, by: number) {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
 export function formatMonth(key: string) {
   const [y, m] = key.split("-").map(Number);
   const label = monthFmt.format(new Date(Date.UTC(y, m - 1, 15, 12)));
