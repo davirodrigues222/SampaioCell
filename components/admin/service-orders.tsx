@@ -2,27 +2,25 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Pencil, Plus, Smartphone, Tablet, Wallet, Wrench } from "lucide-react";
+import { ArrowRight, MessageCircle, Pencil } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
 import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
-import { customerWhatsapp, formatDate, formatDateTime, formatDay, formatRelative } from "@/lib/admin/format";
+import { customerWhatsapp, formatDate, formatDateTime, formatDay } from "@/lib/admin/format";
 import {
   approvalLabel,
   checkValue,
   checklistItems,
   closedServiceStatuses,
-  openServiceStatuses,
   partType,
   publicStatusText,
   serviceFlow,
   serviceStatus,
 } from "@/lib/admin/labels";
 import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
-import { adminActions, useAdminData } from "@/lib/admin/store";
+import { adminActions, useServiceOrder } from "@/lib/admin/store";
 import type { AdminData, CardMatch, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { useAction } from "./use-action";
-import { SearchBox } from "./orders";
 import { CardCheck, serviceRows } from "./card-check";
 import { PaymentLines } from "./payment-lines";
 import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerminals } from "./point-charge";
@@ -30,108 +28,14 @@ import { Row, ServiceOrderNotFound } from "./service-order-form";
 import { PhotoGallery } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
 import { confirmDialog } from "./dialogs";
-import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
-
-type Filter = "abertas" | ServiceStatus | "todas";
-
-/* ---------- Lista ---------- */
-
-export function ServiceOrdersList() {
-  const data = useAdminData();
-  const [filter, setFilter] = useState<Filter>("abertas");
-  const [query, setQuery] = useState("");
-  if (!data) return <AdminLoading />;
-
-  const match = (s: ServiceOrder, f: Filter) =>
-    f === "todas" ? true : f === "abertas" ? openServiceStatuses.includes(s.status) : s.status === f;
-  const q = query.trim().toLowerCase();
-  const digits = q.replace(/\D/g, "");
-  const list = data.serviceOrders
-    .filter((s) => match(s, filter))
-    .filter(
-      (s) =>
-        !q ||
-        s.customer.name.toLowerCase().includes(q) ||
-        `${s.device.brand} ${s.device.model}`.toLowerCase().includes(q) ||
-        (digits && (String(s.number).includes(digits) || s.customer.phone.replace(/\D/g, "").includes(digits))),
-    )
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-  const count = (f: Filter) => data.serviceOrders.filter((s) => match(s, f)).length;
-  const options: { value: Filter; label: string; count?: number }[] = [
-    { value: "abertas", label: "Em aberto", count: count("abertas") },
-    { value: "recebido", label: "Recebidas", count: count("recebido") },
-    { value: "aguardando-aprovacao", label: "Aguardando aprovação", count: count("aguardando-aprovacao") },
-    { value: "aguardando-peca", label: "Aguardando peça", count: count("aguardando-peca") },
-    { value: "em-reparo", label: "Em reparo", count: count("em-reparo") },
-    { value: "pronto", label: "Prontas", count: count("pronto") },
-    { value: "entregue", label: "Entregues", count: count("entregue") },
-    { value: "sem-conserto", label: "Sem conserto", count: count("sem-conserto") },
-    { value: "cancelado", label: "Canceladas", count: count("cancelado") },
-    { value: "todas", label: "Todas", count: count("todas") },
-  ];
-
-  return (
-    <>
-      <PageTitle
-        title="Ordens de serviço"
-        description="Aparelhos na assistência. O status aparece para o cliente na consulta do site."
-        actions={
-          <>
-            <Link href="/admin/os/financeiro" className={btn.secondary}>
-              <Wallet className="size-4" aria-hidden /> Caixa da assistência
-            </Link>
-            <Link href="/admin/os/nova" className={btn.blue}>
-              <Plus className="size-4" aria-hidden /> Nova OS
-            </Link>
-          </>
-        }
-      />
-      <div className="mb-4 space-y-3">
-        <SearchBox value={query} onChange={setQuery} placeholder="Buscar por nº, cliente, telefone ou aparelho" />
-        <FilterPills label="Filtrar ordens de serviço" options={options} value={filter} onChange={setFilter} />
-      </div>
-
-      <Card>
-        {list.length ? (
-          <ul className="divide-y divide-line">
-            {list.map((s) => (
-              <li key={s.id}>
-                <Link href={`/admin/os/${s.id}`} className="flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
-                  <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-text/6 text-muted sm:inline-flex">
-                    {s.device.type === "tablet" ? <Tablet className="size-5" aria-hidden /> : <Smartphone className="size-5" aria-hidden />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">
-                      <span className="text-muted tabular-nums">#{s.number}</span> {s.device.brand} {s.device.model}
-                    </p>
-                    <p className="truncate text-sm text-muted">
-                      {s.customer.name} · {s.problem}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <Badge tone={serviceStatus[s.status].tone}>{serviceStatus[s.status].label}</Badge>
-                    <span className="text-xs text-muted">{formatRelative(s.createdAt)}</span>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState icon={Wrench} title="Nenhuma OS aqui" text="Mude o filtro ou a busca." />
-        )}
-      </Card>
-    </>
-  );
-}
+import { AdminLoading, Badge, Card, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 /* ---------- Detalhe ---------- */
 
 export function ServiceOrderDetail({ id }: { id: string }) {
-  const data = useAdminData();
-  if (!data) return <AdminLoading />;
-  const so = data.serviceOrders.find((s) => s.id === id);
-  if (!so) return <ServiceOrderNotFound />;
+  const { data, so, loading, error } = useServiceOrder(id);
+  if (!data || loading) return <AdminLoading />;
+  if (!so) return <ServiceOrderNotFound error={error} />;
 
   const st = serviceStatus[so.status];
   const idx = serviceFlow.indexOf(so.status);

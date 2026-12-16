@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, CreditCard, RefreshCw } from "lucide-react";
 import { formatPrice } from "@/lib/format";
+import { useLastArea } from "@/lib/admin/area";
 import { useAdminData } from "@/lib/admin/store";
 import { MatchBadge, MatchControl, dayOf, matchState, salesOfDay, timeOf, useMachinePayments } from "./card-check";
 import { AdminLoading, Badge, Card, EmptyState, PageTitle, btn, iconBtn, inputClass } from "./ui";
@@ -21,6 +22,7 @@ const longDay = (day: string) =>
 
 export function CardReconciliation() {
   const data = useAdminData();
+  const settings = useLastArea() === "assistencia" ? "/admin/assistencia/configuracoes" : "/admin/configuracoes";
   const [day, setDay] = useState(() => dayOf(new Date().toISOString()));
   const accounts = [...new Set((data?.paymentMethods ?? []).map((m) => m.mpAccount).filter(Boolean) as string[])];
   const machine = useMachinePayments(day, accounts);
@@ -37,7 +39,7 @@ export function CardReconciliation() {
     <>
       <PageTitle
         title="Conferência da maquininha"
-        back={{ href: "/admin/configuracoes", label: "Configurações" }}
+        back={{ href: settings, label: "Configurações" }}
         description="Compara as vendas no cartão com o que a maquininha do Mercado Pago realmente recebeu, e troca a taxa cadastrada pela taxa real. A conferência também aparece direto em cada venda e OS."
       />
 

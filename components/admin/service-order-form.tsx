@@ -24,7 +24,7 @@ import {
 } from "@/lib/admin/service-form";
 import { uploadServicePhotos } from "@/lib/admin/service-photos";
 import { useAdminUser } from "@/lib/admin/session";
-import { adminActions, errorMessage, useAdminData } from "@/lib/admin/store";
+import { adminActions, errorMessage, useAdminData, useServiceOrder } from "@/lib/admin/store";
 import type { AdminData, AdminUser, Approval, CheckValue, PartType, ServiceOrder } from "@/lib/admin/types";
 import { Combobox } from "./combobox";
 import { PaymentLines } from "./payment-lines";
@@ -102,10 +102,9 @@ function CreatedScreen({ created, onAnother }: { created: Created; onAnother: ()
 
 export function EditServiceOrder({ id }: { id: string }) {
   const router = useRouter();
-  const data = useAdminData();
-  if (!data) return <AdminLoading />;
-  const so = data.serviceOrders.find((s) => s.id === id);
-  if (!so) return <ServiceOrderNotFound />;
+  const { data, so, loading, error } = useServiceOrder(id);
+  if (!data || loading) return <AdminLoading />;
+  if (!so) return <ServiceOrderNotFound error={error} />;
   return (
     <>
       <PageTitle title={`Editar OS #${so.number}`} back={{ href: `/admin/os/${id}`, label: `OS #${so.number}` }} />
@@ -114,12 +113,16 @@ export function EditServiceOrder({ id }: { id: string }) {
   );
 }
 
-export function ServiceOrderNotFound() {
+export function ServiceOrderNotFound({ error }: { error?: string }) {
   return (
     <>
       <PageTitle title="OS não encontrada" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
       <Card>
-        <EmptyState icon={Wrench} title="Esta OS não existe" text="Confira o número ou volte para a lista de OS." />
+        {error ? (
+          <EmptyState icon={Wrench} title="Não deu para abrir a OS" text={error} />
+        ) : (
+          <EmptyState icon={Wrench} title="Esta OS não existe" text="Confira o número ou volte para a lista de OS." />
+        )}
       </Card>
     </>
   );

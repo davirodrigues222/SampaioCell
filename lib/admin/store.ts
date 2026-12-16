@@ -5,7 +5,7 @@
  * As telas leem com `useAdminData()` e alteram com `adminActions`. Toda ação grava no banco
  * e depois recarrega os dados, assim o que um faz aparece para o outro (e ao voltar para a aba).
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { refreshCatalog } from "@/app/admin/actions";
 import { confirmMachineMatch, refundMachineFee, registerMachineReversal, undoMachineMatch } from "@/app/admin/maquininha/actions";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -184,7 +184,7 @@ function toService(r: any): ServiceOrder {
   };
 }
 
-function toFinance(r: any): FinanceEntry {
+export function toFinance(r: any): FinanceEntry {
   return {
     id: r.id,
     type: r.type,
@@ -215,7 +215,7 @@ export function errorMessage(e: unknown) {
   return "Algo deu errado. Tente de novo.";
 }
 
-function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
+export function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
   if (res.error) throw res.error;
   return res.data as NonNullable<T>;
 }
@@ -233,7 +233,7 @@ async function fetchAll(): Promise<AdminData> {
     sb.from("staff").select("id, name, role").order("name"),
     sb.from("card_matches").select("*").order("paid_at", { ascending: false }).limit(2000),
   ]);
-  return {
+  const loaded: AdminData = {
     products: check(products).map(toProduct),
     stockMoves: check(moves).map(toMove),
     orders: check(orders).map(toOrder),
@@ -245,6 +245,30 @@ async function fetchAll(): Promise<AdminData> {
     staff: check(staff),
     // a tabela nasce na migração 0011: sem ela, o resto do painel continua funcionando
     cardMatches: cardMatches.error?.code === "PGRST205" ? [] : check(cardMatches).map(toCardMatch),
+  };
+  return oldServiceOrders.size ? withServiceOrders(loaded, [...oldServiceOrders]) : loaded;
+}
+
+/** OS abertas na tela que ficaram de fora da carga (só as mais recentes são carregadas). */
+const oldServiceOrders = new Set<string>();
+
+/** Junta aos dados estas OS, com os lançamentos e as conferências delas. */
+async function withServiceOrders(d: AdminData, ids: string[]): Promise<AdminData> {
+  const sb = supabaseBrowser();
+  const [services, finance, matches] = await Promise.all([
+    sb.from("service_orders").select("*, service_events(*)").in("id", ids),
+    sb.from("finance_entries").select("*").in("ref_id", ids),
+    sb.from("card_matches").select("*").eq("ref_kind", "os").in("ref_id", ids),
+  ]);
+  const merge = <T,>(old: T[], extra: T[], key: (x: T) => string) => {
+    const keys = new Set(extra.map(key));
+    return [...old.filter((x) => !keys.has(key(x))), ...extra];
+  };
+  return {
+    ...d,
+    serviceOrders: merge(d.serviceOrders, check(services).map(toService), (s) => s.id),
+    finance: merge(d.finance, check(finance).map(toFinance), (f) => f.id),
+    cardMatches: merge(d.cardMatches, matches.error?.code === "PGRST205" ? [] : check(matches).map(toCardMatch), (m) => m.mpPaymentId),
   };
 }
 
@@ -269,6 +293,7 @@ export function reloadAdminData() {
 export function clearAdminData() {
   data = null;
   error = null;
+  oldServiceOrders.clear();
   emit();
 }
 
@@ -287,6 +312,47 @@ function subscribe(listener: () => void) {
 /** Dados do painel; `null` enquanto carrega. */
 export function useAdminData() {
   return useSyncExternalStore(subscribe, () => data, () => null);
+}
+
+/**
+ * Uma OS pelo id, mesmo antiga: se ela (ou a entrada dela no caixa) não está na carga
+ * do painel, busca no banco. `loading` enquanto não dá para ter certeza.
+ */
+export function useServiceOrder(id: string) {
+  const d = useAdminData();
+  const [result, setResult] = useState<{ id: string; error?: string }>({ id: "" });
+  const so = d?.serviceOrders.find((s) => s.id === id);
+  const incomplete = !!d && (!so || (!!so.deliveredAt && so.price !== undefined && !d.finance.some((f) => f.ref?.kind === "os" && f.ref.id === id)));
+  const missing = incomplete && result.id !== id;
+
+  useEffect(() => {
+    if (!missing) return;
+    let alive = true;
+    const load = async () => {
+      let failure: string | undefined;
+      try {
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+        const base = data;
+        if (!base) return;
+        const merged = await withServiceOrders(base, [id]);
+        if (merged.serviceOrders.some((s) => s.id === id)) oldServiceOrders.add(id);
+        // se o painel recarregou enquanto isso, a próxima carga já traz a OS
+        if (data === base) data = merged;
+        else await reloadAdminData();
+        emit();
+      } catch (e) {
+        failure = errorMessage(e);
+      } finally {
+        if (alive) setResult({ id, error: failure });
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [missing, id]);
+
+  return { data: d, so, loading: !d || missing, error: result.id === id ? result.error : undefined };
 }
 
 /** Erro ao carregar (sem internet, sessão expirada…). */
@@ -480,6 +546,12 @@ export const adminActions = {
     check(
       await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null, p_payments: payments ?? null }),
     );
+    await reloadAdminData();
+  },
+
+  /** Meta de lucro da assistência a partir deste mês ("2026-12"); vazio = sem meta. */
+  async saveServiceGoal(month: string, amount: number | null) {
+    check(await supabaseBrowser().from("service_goals").upsert({ month: `${month}-01`, amount }, { onConflict: "month" }));
     await reloadAdminData();
   },
 

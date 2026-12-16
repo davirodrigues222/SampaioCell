@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Plus, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { dayKey, formatMonth, formatShortDate, monthKey } from "@/lib/admin/format";
+import { dayKey, formatDay, formatMonth, formatShortDate, monthKey } from "@/lib/admin/format";
 import { financeAreas, financeCategories } from "@/lib/admin/labels";
-import { adminActions, useAdminData } from "@/lib/admin/store";
+import { fetchFinanceMonth, useRemote } from "@/lib/admin/queries";
+import { adminActions } from "@/lib/admin/store";
 import type { FinanceArea, FinanceEntry, FinanceType } from "@/lib/admin/types";
-import { AdminLoading, Card, EmptyState, Field, FilterPills, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
+import { AdminLoading, Card, EmptyState, Field, FilterPills, LoadFailed, PageTitle, StatTile, btn, iconBtn, inputClass } from "./ui";
 import { confirmDialog } from "./dialogs";
 import { runOrAlert, useAction } from "./use-action";
 
@@ -19,29 +20,47 @@ function shiftMonth(key: string, by: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** Um caixa: o da loja (Financeiro) ou o da assistência (dentro de Ordens de serviço). */
+/** Um caixa: o da loja (Financeiro) ou o da assistência. Abrir por um link começa com os filtros dele. */
 export function FinancePage({ area }: { area: FinanceArea }) {
+  const router = useRouter();
+  // o bfcacheId não muda quando só os filtros do endereço mudam: eles entram na chave
+  return <FinanceBook key={`${router.bfcacheId}?${useSearchParams()}`} area={area} />;
+}
+
+function FinanceBook({ area }: { area: FinanceArea }) {
   const params = useSearchParams();
-  const data = useAdminData();
   const thisMonth = monthKey(new Date());
-  const [month, setMonth] = useState(thisMonth);
-  const [typeFilter, setTypeFilter] = useState<"todos" | FinanceType>("todos");
+  /** Só os lançamentos de um dia (o cartão "Recebido hoje" abre assim). */
+  const [day, setDay] = useState(() => {
+    const d = params.get("dia") ?? "";
+    return /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(d) && d.slice(0, 7) <= thisMonth ? d : "";
+  });
+  const [month, setMonth] = useState(day ? day.slice(0, 7) : thisMonth);
+  const [typeFilter, setTypeFilter] = useState<"todos" | FinanceType>(() => {
+    const t = params.get("tipo");
+    return t === "entrada" || t === "saida" ? t : "todos";
+  });
   const [formOpen, setFormOpen] = useState(params.get("novo") === "1");
-  if (!data) return <AdminLoading />;
+  // o mês inteiro, direto do banco: o total fica certo com qualquer quantidade de lançamentos
+  const { value, error, loading } = useRemote(`caixa-${area}-${month}`, () => fetchFinanceMonth(area, month));
 
   const info = financeAreas[area];
-  const entries = data.finance.filter((f) => f.area === area && monthKey(f.date) === month).sort((a, b) => b.date.localeCompare(a.date));
+  const entries = value ?? [];
+  const goTo = (by: number) => {
+    setDay("");
+    setMonth((m) => shiftMonth(m, by));
+  };
   const sum = (t: FinanceType) => entries.filter((f) => f.type === t).reduce((s, f) => s + f.amount, 0);
   const income = sum("entrada");
   const expense = sum("saida");
-  const shown = entries.filter((f) => typeFilter === "todos" || f.type === typeFilter);
+  const ofDay = day ? entries.filter((f) => dayKey(f.date) === day) : entries;
+  const shown = ofDay.filter((f) => typeFilter === "todos" || f.type === typeFilter);
 
   return (
     <>
       <PageTitle
         title={info.title}
         description={info.description}
-        back={area === "assistencia" ? { href: "/admin/os", label: "Ordens de serviço" } : undefined}
         actions={
           <button type="button" onClick={() => setFormOpen(true)} className={btn.primary}>
             <Plus className="size-4" aria-hidden /> Novo lançamento
@@ -51,50 +70,63 @@ export function FinancePage({ area }: { area: FinanceArea }) {
 
       {/* seletor de mês */}
       <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-line bg-card p-1.5 shadow-soft sm:inline-flex sm:justify-start">
-        <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))} className={iconBtn} aria-label="Mês anterior">
+        <button type="button" onClick={() => goTo(-1)} className={iconBtn} aria-label="Mês anterior">
           <ChevronLeft className="size-5" aria-hidden />
         </button>
         <span className="min-w-40 text-center font-semibold" aria-live="polite">{formatMonth(month)}</span>
-        <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))} disabled={month >= thisMonth} className={iconBtn} aria-label="Próximo mês">
+        <button type="button" onClick={() => goTo(1)} disabled={month >= thisMonth} className={iconBtn} aria-label="Próximo mês">
           <ChevronRight className="size-5" aria-hidden />
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatTile label="Entradas" value={formatPrice(income)} icon={TrendingUp} />
-        <StatTile label="Saídas" value={formatPrice(expense)} icon={TrendingDown} />
-        <div className="col-span-2 lg:col-span-1">
-          <StatTile label="Saldo do mês" value={formatPrice(income - expense)} hint={income - expense < 0 ? "o mês está no vermelho" : undefined} icon={Wallet} />
-        </div>
-      </div>
+      {error && <LoadFailed message={error} className="mb-4" />}
+      {!value || loading ? (
+        !error && <AdminLoading />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <StatTile label="Entradas" value={formatPrice(income)} icon={TrendingUp} />
+            <StatTile label="Saídas" value={formatPrice(expense)} icon={TrendingDown} />
+            <div className="col-span-2 lg:col-span-1">
+              <StatTile label="Saldo do mês" value={formatPrice(income - expense)} hint={income - expense < 0 ? "o mês está no vermelho" : undefined} icon={Wallet} />
+            </div>
+          </div>
 
-      <Card title="Entradas por dia" className="mt-4">
-        <DailyChart month={month} entries={entries} />
-      </Card>
+          <Card title="Entradas por dia" className="mt-4">
+            <DailyChart month={month} entries={entries} />
+          </Card>
 
-      <Card title="Lançamentos" className="mt-4">
-        <div className="border-b border-line px-4 py-3 md:px-5">
-          <FilterPills
-            label="Filtrar lançamentos"
-            value={typeFilter}
-            onChange={setTypeFilter}
-            options={[
-              { value: "todos", label: "Todos", count: entries.length },
-              { value: "entrada", label: "Entradas", count: entries.filter((f) => f.type === "entrada").length },
-              { value: "saida", label: "Saídas", count: entries.filter((f) => f.type === "saida").length },
-            ]}
-          />
-        </div>
-        {shown.length ? (
-          <ul className="divide-y divide-line">
-            {shown.map((f) => (
-              <EntryRow key={f.id} entry={f} />
-            ))}
-          </ul>
-        ) : (
-          <EmptyState icon={Wallet} title={info.empty} />
-        )}
-      </Card>
+          <Card title="Lançamentos" className="mt-4">
+            <div className="space-y-2 border-b border-line px-4 py-3 md:px-5">
+              {day && (
+                <p className="flex flex-wrap items-center gap-x-3 text-sm">
+                  <span>Só o dia <strong>{formatDay(day)}</strong></span>
+                  <button type="button" onClick={() => setDay("")} className="pressable min-h-11 font-semibold text-accent-2 hover:underline">Ver o mês todo</button>
+                </p>
+              )}
+              <FilterPills
+                label="Filtrar lançamentos"
+                value={typeFilter}
+                onChange={setTypeFilter}
+                options={[
+                  { value: "todos", label: "Todos", count: ofDay.length },
+                  { value: "entrada", label: "Entradas", count: ofDay.filter((f) => f.type === "entrada").length },
+                  { value: "saida", label: "Saídas", count: ofDay.filter((f) => f.type === "saida").length },
+                ]}
+              />
+            </div>
+            {shown.length ? (
+              <ul className="divide-y divide-line">
+                {shown.map((f) => (
+                  <EntryRow key={f.id} entry={f} />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState icon={Wallet} title={day ? "Nenhum lançamento neste dia" : info.empty} />
+            )}
+          </Card>
+        </>
+      )}
 
       {formOpen && <EntryForm area={area} onClose={() => setFormOpen(false)} />}
     </>
@@ -102,10 +134,8 @@ export function FinancePage({ area }: { area: FinanceArea }) {
 }
 
 function EntryRow({ entry: f }: { entry: FinanceEntry }) {
-  const data = useAdminData();
-  // a taxa de cartão pode ser de uma venda ou de uma OS
-  const isOs = f.ref?.kind === "os" || data?.serviceOrders.some((s) => s.id === f.ref?.id);
-  const href = f.ref ? `/admin/${isOs ? "os" : "vendas"}/${f.ref.id}` : undefined;
+  // a taxa de cartão pode ser de uma venda ou de uma OS: o caixa diz qual
+  const href = f.ref ? `/admin/${f.area === "assistencia" ? "os" : "vendas"}/${f.ref.id}` : undefined;
   return (
     <li className="flex min-h-16 items-center gap-3 px-4 py-2 md:px-5">
       <span className="hidden w-14 shrink-0 text-sm whitespace-nowrap text-muted tabular-nums sm:block">{formatShortDate(f.date)}</span>

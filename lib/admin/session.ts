@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { rememberArea } from "./area";
 import { clearAdminData, errorMessage, reloadAdminData } from "./store";
 import type { AdminUser } from "./types";
 
@@ -27,6 +28,7 @@ function start() {
   sb.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT" || !session) {
       user = null;
+      rememberArea(null);
       clearAdminData();
       emit();
       return;

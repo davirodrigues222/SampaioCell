@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, LogOut, Smartphone, UserRound } from "lucide-react";
 import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
+import type { FinanceArea } from "@/lib/admin/types";
 import { PaymentSettings } from "./payment-settings";
 import { RepairServiceSettings } from "./repair-services";
 import { TerminalList } from "./terminal-settings";
@@ -12,14 +13,22 @@ import { AdminLoading, Card, PageTitle } from "./ui";
 
 const rowClass = "pressable flex min-h-14 w-full items-center gap-3 px-4 text-left font-semibold hover:bg-text/5 md:px-5";
 
-export function SettingsPage() {
+/** Configurações de cada área. Conta, formas de pagamento e maquininhas são as mesmas nas duas. */
+export function SettingsPage({ area }: { area: FinanceArea }) {
   const user = useAdminUser();
   const router = useRouter();
   if (!user) return <AdminLoading />;
 
   return (
     <>
-      <PageTitle title="Configurações" description="Sua conta, formas de pagamento, serviços da assistência, aparência do painel e acesso ao site." />
+      <PageTitle
+        title="Configurações"
+        description={
+          area === "assistencia"
+            ? "Serviços da assistência, sua conta, formas de pagamento e aparência do painel. As formas de pagamento valem também para a loja."
+            : "Sua conta, formas de pagamento, aparência do painel e acesso ao site. As formas de pagamento valem também para a assistência."
+        }
+      />
 
       <div className="max-w-xl space-y-4">
         <Card title="Conta">
@@ -37,7 +46,7 @@ export function SettingsPage() {
 
         <PaymentSettings />
 
-        <RepairServiceSettings />
+        {area === "assistencia" && <RepairServiceSettings />}
 
         <Card title="Maquininhas do Mercado Pago">
           <TerminalList />

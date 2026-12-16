@@ -72,14 +72,29 @@ export function Card({ title, action, children, className = "" }: { title?: stri
   );
 }
 
-export function StatTile({ label, value, hint, icon: Icon, href }: { label: string; value: string; hint?: string; icon: LucideIcon; href?: string }) {
+export function StatTile({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  href,
+  alert = false,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  icon: LucideIcon;
+  href?: string;
+  /** Destaca o número (algo precisa de atenção). */
+  alert?: boolean;
+}) {
   const body = (
     <>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm text-muted">{label}</span>
         <Icon className="size-4 text-muted" aria-hidden />
       </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight md:text-3xl">{value}</p>
+      <p className={`mt-2 font-semibold tracking-tight md:text-3xl ${value.length > 10 ? "text-xl" : "text-2xl"} ${alert ? "text-red-700 dark:text-red-300" : ""}`}>{value}</p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </>
   );
@@ -100,6 +115,15 @@ export function EmptyState({ icon: Icon, title, text }: { icon: LucideIcon; titl
       <p className="mt-3 font-semibold">{title}</p>
       {text && <p className="mt-1 max-w-sm text-sm text-muted">{text}</p>}
     </div>
+  );
+}
+
+/** Uma busca no banco falhou. */
+export function LoadFailed({ message, className = "" }: { message: string; className?: string }) {
+  return (
+    <p role="alert" className={`rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300 ${className}`}>
+      Não deu para carregar. {message}
+    </p>
   );
 }
 

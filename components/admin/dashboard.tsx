@@ -1,30 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ChevronRight, PackagePlus, Plus, ShoppingBag, TrendingUp, Wallet, Wrench } from "lucide-react";
+import { AlertTriangle, Boxes, ChevronRight, PackagePlus, ShoppingBag, TrendingUp, Wallet } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatRelative, monthKey } from "@/lib/admin/format";
-import { openServiceStatuses, orderStatus, serviceStatus } from "@/lib/admin/labels";
+import { orderStatus } from "@/lib/admin/labels";
+import { fetchFinanceMonth, useRemote } from "@/lib/admin/queries";
 import { isAwaitingPayment, orderTotal, useAdminData } from "@/lib/admin/store";
 import { useAdminUser } from "@/lib/admin/session";
-import { AdminLoading, Badge, Card, EmptyState, StatTile, btn } from "./ui";
+import { AdminLoading, Badge, Card, EmptyState, LoadFailed, StatTile, btn } from "./ui";
 
+/** Início da loja. O da assistência fica em service-dashboard.tsx. */
 export function Dashboard() {
   const data = useAdminData();
   const user = useAdminUser();
+  const month = monthKey(new Date());
+  const { value: finance, error } = useRemote(`caixa-loja-${month}`, () => fetchFinanceMonth("loja", month));
   if (!data || !user) return <AdminLoading />;
 
   const today = dayKey(new Date());
-  const month = monthKey(new Date());
-  // cada caixa separado: loja (produtos) e assistência (OS)
-  const todayIn = (area: "loja" | "assistencia") =>
-    data.finance.filter((f) => f.area === area && f.type === "entrada" && dayKey(f.date) === today).reduce((s, f) => s + f.amount, 0);
-  const monthBalance = (area: "loja" | "assistencia") =>
-    data.finance.filter((f) => f.area === area && monthKey(f.date) === month).reduce((s, f) => s + (f.type === "entrada" ? f.amount : -f.amount), 0);
-  const openOs = data.serviceOrders.filter((s) => openServiceStatuses.includes(s.status));
-  const attentionOs = data.serviceOrders
-    .filter((s) => s.status === "pronto" || s.status === "aguardando-aprovacao" || s.status === "aguardando-peca" || s.status === "recebido")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const todayIncome = (finance ?? []).filter((f) => f.type === "entrada" && dayKey(f.date) === today).reduce((s, f) => s + f.amount, 0);
+  const balance = (finance ?? []).reduce((s, f) => s + (f.type === "entrada" ? f.amount : -f.amount), 0);
+  const money = (v: number) => (finance ? formatPrice(v) : "…");
   const newOrders = data.orders.filter((o) => o.status === "novo" && !isAwaitingPayment(o));
   const lowStock = data.products.filter((p) => p.active && p.stock <= p.minStock).sort((a, b) => a.stock - b.stock);
 
@@ -38,9 +35,6 @@ export function Dashboard() {
           <h1 className="font-display text-2xl font-extrabold tracking-tight md:text-3xl">Olá, {user.name}!</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/os/nova" className={btn.blue}>
-            <Plus className="size-4" aria-hidden /> Nova OS
-          </Link>
           <Link href="/admin/vendas/nova" className={btn.primary}>
             <ShoppingBag className="size-4" aria-hidden /> Nova venda
           </Link>
@@ -53,36 +47,15 @@ export function Dashboard() {
         </div>
       </div>
 
+      {error && <LoadFailed message={error} className="mb-4" />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Loja: entradas hoje" value={formatPrice(todayIn("loja"))} hint={`saldo do mês ${formatPrice(monthBalance("loja"))}`} icon={TrendingUp} href="/admin/financeiro" />
-        <StatTile label="Assistência: entradas hoje" value={formatPrice(todayIn("assistencia"))} hint={`saldo do mês ${formatPrice(monthBalance("assistencia"))}`} icon={Wallet} href="/admin/os/financeiro" />
-        <StatTile label="OS em aberto" value={String(openOs.length)} hint={plural(openOs.filter((s) => s.status === "pronto").length, "pronta", "prontas") + " para retirar"} icon={Wrench} href="/admin/os" />
+        <StatTile label="Entradas hoje" value={money(todayIncome)} icon={TrendingUp} href={`/admin/financeiro?dia=${today}&tipo=entrada`} />
+        <StatTile label="Saldo do mês" value={money(balance)} icon={Wallet} href="/admin/financeiro" />
         <StatTile label="Pedidos novos" value={String(newOrders.length)} hint="esperando confirmação" icon={ShoppingBag} href="/admin/vendas" />
+        <StatTile label="Estoque baixo" value={String(lowStock.length)} hint={lowStock.length === 1 ? "produto para repor" : "produtos para repor"} icon={Boxes} href="/admin/estoque?filtro=baixo" />
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <Card title="OS que pedem atenção" action={<SeeAll href="/admin/os" />}>
-          {attentionOs.length ? (
-            <ul className="divide-y divide-line">
-              {attentionOs.slice(0, 6).map((s) => (
-                <li key={s.id}>
-                  <Link href={`/admin/os/${s.id}`} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">
-                        <span className="text-muted tabular-nums">#{s.number}</span> {s.device.brand} {s.device.model}
-                      </p>
-                      <p className="truncate text-sm text-muted">{s.customer.name} · {formatRelative(s.createdAt)}</p>
-                    </div>
-                    <Badge tone={serviceStatus[s.status].tone}>{serviceStatus[s.status].label}</Badge>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState icon={Wrench} title="Nada pendente" text="Nenhuma OS esperando ação agora." />
-          )}
-        </Card>
-
+      <div className="mt-6 grid gap-4">
         <Card title="Pedidos novos" action={<SeeAll href="/admin/vendas" />}>
           {newOrders.length ? (
             <ul className="divide-y divide-line">
@@ -108,7 +81,7 @@ export function Dashboard() {
           )}
         </Card>
 
-        <Card title="Estoque baixo" action={<SeeAll href="/admin/estoque?filtro=baixo" />} className="lg:col-span-2">
+        <Card title="Estoque baixo" action={<SeeAll href="/admin/estoque?filtro=baixo" />}>
           {lowStock.length ? (
             <ul className="grid divide-y divide-line md:grid-cols-2 md:divide-y-0">
               {lowStock.slice(0, 8).map((p) => (
@@ -136,8 +109,4 @@ function SeeAll({ href }: { href: string }) {
       Ver tudo <ChevronRight className="size-4" aria-hidden />
     </Link>
   );
-}
-
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`;
 }

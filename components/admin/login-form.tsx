@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LoaderCircle, LogIn } from "lucide-react";
+import { homeOf } from "@/lib/admin/area";
 import { signIn, useAdminUser } from "@/lib/admin/session";
 import { Field, btn, inputClass } from "./ui";
 
@@ -14,10 +15,10 @@ export function LoginForm() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
-  const target = (() => {
-    const v = params.get("voltar");
-    return v && v.startsWith("/admin") && !v.startsWith("/admin/entrar") ? v : "/admin";
-  })();
+  // endereço que a pessoa tentou abrir; sem ele, cada um entra na sua área
+  const back = params.get("voltar");
+  const home = user ? homeOf(user.role) : "/admin";
+  const target = back && back.startsWith("/admin/") && !back.startsWith("/admin/entrar") ? back : home;
 
   // já está logado → vai direto para o painel
   useEffect(() => {
@@ -38,7 +39,7 @@ export function LoginForm() {
     <div className="w-full max-w-sm">
       <div className="mb-6 flex flex-col items-center text-center">
         <Image src="/images/sc-icone.png" alt="" width={355} height={459} className="h-14 w-auto" priority />
-        <h1 className="mt-3 font-display text-2xl font-extrabold">Painel da loja</h1>
+        <h1 className="mt-3 font-display text-2xl font-extrabold">Painel</h1>
         <p className="mt-1 text-sm text-muted">Sampaio Cell · acesso restrito</p>
       </div>
 
