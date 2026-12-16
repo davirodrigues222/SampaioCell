@@ -10,6 +10,7 @@ import { refreshCatalog } from "@/app/admin/actions";
 import { confirmMachineMatch, refundMachineFee, registerMachineReversal, undoMachineMatch } from "@/app/admin/maquininha/actions";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { shrinkImage } from "./image";
+import { deleteServicePhotos } from "./service-photos";
 import type {
   AdminData,
   AdminProduct,
@@ -21,6 +22,7 @@ import type {
   RepairService,
   ServiceOrder,
   ServiceStatus,
+  ServiceSupplier,
   StockMove,
   StockReason,
 } from "./types";
@@ -124,7 +126,27 @@ function toCardMatch(r: any): CardMatch {
 }
 
 function toRepairService(r: any): RepairService {
-  return { id: r.id, name: r.name, price: Number(r.price), warrantyDays: r.warranty_days, active: r.active };
+  return {
+    id: r.id,
+    name: r.name,
+    price: Number(r.price),
+    warrantyDays: r.warranty_days,
+    active: r.active,
+    estimatedMinutes: r.estimated_minutes ?? undefined,
+    description: r.description ?? undefined,
+  };
+}
+
+function toSupplier(r: any): ServiceSupplier {
+  return {
+    id: r.id,
+    name: r.name,
+    phone: r.phone ?? undefined,
+    email: r.email ?? undefined,
+    doc: r.doc ?? undefined,
+    category: r.category ?? undefined,
+    notes: r.notes ?? undefined,
+  };
 }
 
 function toService(r: any): ServiceOrder {
@@ -134,7 +156,7 @@ function toService(r: any): ServiceOrder {
     createdAt: r.created_at,
     openedOn: r.opened_on ?? undefined,
     dueDate: r.due_date ?? undefined,
-    customer: { name: r.customer_name, phone: r.customer_phone, doc: r.customer_doc ?? undefined },
+    customer: { id: r.customer_id ?? undefined, name: r.customer_name, phone: r.customer_phone, doc: r.customer_doc ?? undefined },
     device: {
       type: r.device_type,
       brand: r.device_brand,
@@ -211,8 +233,21 @@ const emit = () => listeners.forEach((l) => l());
 
 /** Mensagem legível de um erro do Supabase (as funções do banco já respondem em português). */
 export function errorMessage(e: unknown) {
+  // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
+  if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
+    return "Falta atualizar o banco: rode a migração 0017_clientes_fornecedores.sql no Supabase.";
+  }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
+}
+
+const errorCode = (e: unknown) => (e && typeof e === "object" && "code" in e ? String(e.code) : "");
+
+/** Como `check`, com mensagem própria para cadastro repetido ou em uso. */
+function checkUnique<T>(res: { data: T; error: unknown }, messages: { repeated?: string; inUse?: string }) {
+  const message = { "23505": messages.repeated, "23503": messages.inUse }[errorCode(res.error)];
+  if (message) throw new Error(message);
+  return check(res);
 }
 
 export function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
@@ -222,7 +257,7 @@ export function check<T>(res: { data: T; error: unknown }): NonNullable<T> {
 
 async function fetchAll(): Promise<AdminData> {
   const sb = supabaseBrowser();
-  const [products, moves, orders, services, finance, payments, repairServices, staff, cardMatches] = await Promise.all([
+  const [products, moves, orders, services, finance, payments, repairServices, suppliers, staff, cardMatches] = await Promise.all([
     sb.from("products").select("*").order("name"),
     sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("orders").select("*, order_items(*), order_events(*)").order("created_at", { ascending: false }).limit(500),
@@ -230,6 +265,7 @@ async function fetchAll(): Promise<AdminData> {
     sb.from("finance_entries").select("*").order("date", { ascending: false }).limit(5000),
     sb.from("payment_methods").select("*").order("created_at"),
     sb.from("repair_services").select("*").order("name"),
+    sb.from("service_suppliers").select("*").order("name"),
     sb.from("staff").select("id, name, role").order("name"),
     sb.from("card_matches").select("*").order("paid_at", { ascending: false }).limit(2000),
   ]);
@@ -242,6 +278,8 @@ async function fetchAll(): Promise<AdminData> {
     paymentMethods: check(payments).map(toPaymentSetting),
     // a tabela nasce na migração 0008: sem ela, o resto do painel continua funcionando
     repairServices: repairServices.error?.code === "PGRST205" ? [] : check(repairServices).map(toRepairService),
+    // a tabela nasce na migração 0017
+    serviceSuppliers: suppliers.error?.code === "PGRST205" ? [] : check(suppliers).map(toSupplier),
     staff: check(staff),
     // a tabela nasce na migração 0011: sem ela, o resto do painel continua funcionando
     cardMatches: cardMatches.error?.code === "PGRST205" ? [] : check(cardMatches).map(toCardMatch),
@@ -430,6 +468,10 @@ export type ServiceOrderInput = {
   checklistNote: string;
 };
 
+/** Ficha de cliente ou de fornecedor; campos vazios ficam sem valor. */
+export type ServiceCustomerInput = { id?: string; name: string; phone: string; doc: string; email: string; notes: string };
+export type ServiceSupplierInput = ServiceCustomerInput & { category: string };
+
 export type ProductInput = Omit<AdminProduct, "id" | "slug" | "image"> & { id?: string };
 
 export const adminActions = {
@@ -556,7 +598,14 @@ export const adminActions = {
   },
 
   async saveRepairService(service: Omit<RepairService, "id"> & { id?: string }) {
-    const row = { name: service.name.trim(), price: service.price, warranty_days: service.warrantyDays, active: service.active };
+    const row = {
+      name: service.name.trim(),
+      price: service.price,
+      warranty_days: service.warrantyDays,
+      active: service.active,
+      estimated_minutes: service.estimatedMinutes ?? null,
+      description: service.description?.trim() || null,
+    };
     const sb = supabaseBrowser();
     check(service.id ? await sb.from("repair_services").update(row).eq("id", service.id) : await sb.from("repair_services").insert(row));
     await reloadAdminData();
@@ -564,6 +613,49 @@ export const adminActions = {
 
   async deleteRepairService(id: string) {
     check(await supabaseBrowser().from("repair_services").delete().eq("id", id));
+    await reloadAdminData();
+  },
+
+  /* Clientes e fornecedores da assistência */
+  /** Cria ou corrige a ficha do cliente e devolve o id. As OS antigas continuam com os dados da época. */
+  async saveServiceCustomer(c: ServiceCustomerInput) {
+    const row = { name: c.name.trim(), phone: c.phone.trim(), doc: c.doc.trim() || null, email: c.email.trim() || null, notes: c.notes.trim() || null };
+    const table = supabaseBrowser().from("service_customers");
+    const messages = { repeated: "Já existe um cliente com este nome e este telefone." };
+    if (c.id) checkUnique(await table.update(row).eq("id", c.id), messages);
+    const id = c.id ?? (checkUnique(await table.insert(row).select("id").single(), messages).id as string);
+    await reloadAdminData();
+    return id;
+  },
+
+  async deleteServiceCustomer(id: string) {
+    checkUnique(await supabaseBrowser().from("service_customers").delete().eq("id", id), { inUse: "Este cliente tem OS e não pode ser excluído." });
+    await reloadAdminData();
+  },
+
+  /** LGPD: apaga as fotos das OS e os dados pessoais do cliente; os valores ficam. */
+  async anonymizeServiceCustomer(id: string, serviceOrderIds: string[]) {
+    for (const so of serviceOrderIds) await deleteServicePhotos(so);
+    check(await supabaseBrowser().rpc("anonymize_service_customer", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  async saveServiceSupplier(s: ServiceSupplierInput) {
+    const row = {
+      name: s.name.trim(),
+      phone: s.phone.trim() || null,
+      email: s.email.trim() || null,
+      doc: s.doc.trim() || null,
+      category: s.category.trim() || null,
+      notes: s.notes.trim() || null,
+    };
+    const table = supabaseBrowser().from("service_suppliers");
+    checkUnique(s.id ? await table.update(row).eq("id", s.id) : await table.insert(row), { repeated: "Já existe um fornecedor com este nome." });
+    await reloadAdminData();
+  },
+
+  async deleteServiceSupplier(id: string) {
+    check(await supabaseBrowser().from("service_suppliers").delete().eq("id", id));
     await reloadAdminData();
   },
 

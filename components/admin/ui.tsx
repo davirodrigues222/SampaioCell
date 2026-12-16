@@ -127,6 +127,20 @@ export function LoadFailed({ message, className = "" }: { message: string; class
   );
 }
 
+/** Fim das listas buscadas em partes no banco. */
+export function ListFooter({ shown, total, loading, onMore }: { shown: number; total: number; loading: boolean; onMore: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm text-muted md:px-5">
+      <span aria-live="polite">Mostrando {shown} de {total}</span>
+      {shown < total && (
+        <button type="button" onClick={onMore} disabled={loading} className={btn.secondary}>
+          {loading ? "Buscando…" : "Mostrar mais"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Botões ---------- */
 
 const btnBase = "pressable inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold disabled:pointer-events-none disabled:opacity-50";

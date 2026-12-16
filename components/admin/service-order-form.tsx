@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Check, CheckCheck, ChevronDown, CircleCheck, MessageCircle, Plus, Wrench } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { warrantyLabel } from "@/lib/warranty";
 import { brands, normalize, suggestModels } from "@/lib/admin/device-models";
-import { customerWhatsapp, dayKey, formatDay, moneyInput } from "@/lib/admin/format";
+import { customerWhatsapp, dayKey, formatDay, formatDuration, moneyInput } from "@/lib/admin/format";
 import { approvalLabel, checkValue, checklistItems, closedServiceStatuses, partType } from "@/lib/admin/labels";
 import {
   formFrom,
@@ -22,6 +22,7 @@ import {
   type FormState,
   type Problem,
 } from "@/lib/admin/service-form";
+import { fetchCustomer, fetchCustomers, useDebounced, useRemote } from "@/lib/admin/queries";
 import { uploadServicePhotos } from "@/lib/admin/service-photos";
 import { useAdminUser } from "@/lib/admin/session";
 import { adminActions, errorMessage, useAdminData, useServiceOrder } from "@/lib/admin/store";
@@ -41,16 +42,40 @@ type Created = { id: string; number: number; failedPhotos: number };
 export function NewServiceOrder() {
   // o Next guarda o estado das telas visitadas: entrar de novo em "Nova OS" precisa abrir um formulário limpo
   const { bfcacheId } = useRouter();
-  return <NewServiceOrderSession key={bfcacheId} />;
+  const customerId = useSearchParams().get("cliente") ?? "";
+  return <NewServiceOrderSession key={`${bfcacheId}?${customerId}`} customerId={customerId} />;
 }
 
-function NewServiceOrderSession() {
+type Prefill = Partial<Pick<FormState, "name" | "phone" | "doc">>;
+
+/** `customerId`: aberta pela ficha do cliente, já com os dados dele. */
+function NewServiceOrderSession({ customerId }: { customerId: string }) {
   const [created, setCreated] = useState<Created | null>(null);
-  if (created) return <CreatedScreen created={created} onAnother={() => setCreated(null)} />;
+  const [prefillId, setPrefillId] = useState(customerId);
+  const { value: customer, error, loading } = useRemote(prefillId, async () => (prefillId ? fetchCustomer(prefillId) : null));
+  if (created) {
+    return (
+      <CreatedScreen
+        created={created}
+        onAnother={() => {
+          setPrefillId(""); // a próxima OS pode ser de outra pessoa
+          setCreated(null);
+        }}
+      />
+    );
+  }
+  if (prefillId && loading) return <AdminLoading />;
+  const known = prefillId && customer && !customer.anonymizedAt ? customer : undefined;
   return (
     <>
-      <PageTitle title="Nova ordem de serviço" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
+      <PageTitle title="Nova ordem de serviço" back={known ? { href: `/admin/assistencia/clientes/${known.id}`, label: known.name } : { href: "/admin/os", label: "Ordens de serviço" }} />
+      {prefillId && !known && (
+        <p role="alert" className="mb-4 rounded-xl bg-amber-500/15 p-3 text-sm font-medium text-amber-800 dark:text-amber-300">
+          Não deu para trazer os dados do cliente. {error ?? "O cadastro não existe mais."} Preencha abaixo.
+        </p>
+      )}
       <ServiceOrderForm
+        prefill={known && { name: known.name, phone: known.phone, doc: known.doc ?? "" }}
         onSaved={(saved, failedPhotos) => {
           setCreated({ id: saved.id, number: saved.number, failedPhotos });
           window.scrollTo({ top: 0 });
@@ -135,15 +160,15 @@ const warrantyShortcuts = ["90", "180", "365"];
 
 const isPhone = () => window.matchMedia("(max-width: 767.98px)").matches;
 
-function ServiceOrderForm({ so, onSaved }: { so?: ServiceOrder; onSaved: OnSaved }) {
+function ServiceOrderForm({ so, prefill, onSaved }: { so?: ServiceOrder; prefill?: Prefill; onSaved: OnSaved }) {
   const data = useAdminData();
   const user = useAdminUser();
   if (!data || !user) return <AdminLoading />;
-  return <FormBody data={data} user={user} so={so} onSaved={onSaved} />;
+  return <FormBody data={data} user={user} so={so} prefill={prefill} onSaved={onSaved} />;
 }
 
-function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; onSaved: OnSaved }) {
-  const [v, setV] = useState<FormState>(() => (so ? formFrom(so) : newForm(user)));
+function FormBody({ data, user, so, prefill, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; prefill?: Prefill; onSaved: OnSaved }) {
+  const [v, setV] = useState<FormState>(() => (so ? formFrom(so) : { ...newForm(user), ...prefill }));
   const [clientSearch, setClientSearch] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [step, setStep] = useState(1);
@@ -163,27 +188,28 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
   const only = (n: number) => (wizard && step !== n ? "max-md:hidden" : "");
 
   /* Sugestões */
-  // do mais antigo para o mais novo: o Map fica com os dados mais recentes de cada telefone
-  const clients = new Map([...data.serviceOrders].reverse().map((s) => [s.customer.phone.replace(/\D/g, ""), s.customer]));
-  const search = normalize(clientSearch);
-  const searchDigits = search.replace(/\D/g, "");
-  const clientOptions =
-    search.length < 2
-      ? []
-      : [...clients]
-          .filter(([digits, c]) => normalize(c.name).includes(search) || (searchDigits.length >= 3 && digits.includes(searchDigits)))
-          .slice(0, 8)
-          .map(([digits, c]) => ({ key: digits, label: c.name, detail: c.phone }));
+  const search = useDebounced(clientSearch);
+  const clients = useRemote(search, async () => (search.length < 2 ? [] : (await fetchCustomers({ filter: "todos", search, sort: "recentes", limit: 8 })).items));
+  // apagou a busca: some na hora, sem esperar o banco
+  const clientOptions = clientSearch.trim().length < 2 ? [] : (clients.value ?? []).map((c) => ({ key: c.id, label: c.name, detail: c.phone }));
   const modelOptions = suggestModels(v.model, data.serviceOrders.map((s) => s.device)).map((m) => ({
     key: `${m.brand}|${m.model}`,
     label: m.model,
     detail: m.fromShop ? `${m.brand} · já atendido` : m.brand,
   }));
-  const suppliers = [...new Set(data.serviceOrders.flatMap((s) => (s.supplier ? [s.supplier] : [])))].sort();
+  const supplierText = normalize(v.supplier);
+  const supplierOptions = data.serviceSuppliers
+    .filter((s) => normalize(s.name).includes(supplierText) && normalize(s.name) !== supplierText)
+    .slice(0, 8)
+    .map((s) => ({ key: s.name, label: s.name, detail: s.category }));
+  const newSupplier =
+    !!supplierText && supplierText !== normalize(so?.supplier ?? "") && !data.serviceSuppliers.some((s) => normalize(s.name) === supplierText);
   const services = data.repairServices.filter((s) => s.active || s.id === v.serviceId);
+  const service = services.find((s) => s.id === v.serviceId);
+  const serviceInfo = [service?.estimatedMinutes && `Tempo estimado: ${formatDuration(service.estimatedMinutes)}.`, service?.description].filter(Boolean).join(" ");
 
-  const pickClient = (digits: string) => {
-    const c = clients.get(digits);
+  const pickClient = (id: string) => {
+    const c = clients.value?.find((x) => x.id === id);
     if (c) set({ name: c.name, phone: c.phone, doc: c.doc ?? "" });
     setClientSearch("");
   };
@@ -318,12 +344,12 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
                 <Combobox
                   id="os-buscar"
                   label="Buscar cliente"
-                  hint="Quem já deixou aparelho na loja: nome ou telefone."
+                  hint={clients.error ?? (search.length >= 2 && clients.value?.length === 0 ? "Ninguém encontrado. Preencha os dados abaixo: o cliente é cadastrado ao salvar a OS." : "Cliente novo? Preencha os dados abaixo: ele é cadastrado ao salvar a OS.")}
                   value={clientSearch}
                   onChange={setClientSearch}
                   options={clientOptions}
                   onPick={pickClient}
-                  placeholder="Nome ou telefone"
+                  placeholder="Nome, telefone ou CPF"
                   className="sm:col-span-2"
                 />
               )}
@@ -398,7 +424,7 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
             <div className="divide-y divide-line [&>*]:p-4 md:[&>*]:p-5">
               <fieldset disabled={locked} className="grid gap-4 disabled:opacity-60 sm:grid-cols-2">
                 <SectionTitle title="Valor ao cliente" note={locked ? "OS já entregue: o valor não muda mais, para bater com o caixa." : undefined} />
-                <Field label="Serviço do catálogo" hint="Preenche o valor e a garantia. Cadastre em Configurações." className="sm:col-span-2">
+                <Field label="Serviço do catálogo" hint={serviceInfo || "Preenche o valor e a garantia. Cadastre na tela Serviços."} className="sm:col-span-2">
                   <select id="os-servico" value={v.serviceId} onChange={(e) => pickService(e.target.value)} className={inputClass}>
                     <option value="">Nenhum</option>
                     {services.map((s) => (
@@ -428,14 +454,16 @@ function FormBody({ data, user, so, onSaved }: { data: AdminData; user: AdminUse
                 <Field label="Frete da peça (R$)">
                   <input id="os-frete" value={v.partsShipping} onChange={(e) => set({ partsShipping: e.target.value })} inputMode="decimal" placeholder="0,00" autoComplete="off" className={`${inputClass} tabular-nums`} />
                 </Field>
-                <Field label="Fornecedor da peça" className="sm:col-span-2">
-                  <input value={v.supplier} onChange={(e) => set({ supplier: e.target.value })} list="os-fornecedores" autoComplete="off" className={inputClass} />
-                </Field>
-                <datalist id="os-fornecedores">
-                  {suppliers.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
+                <Combobox
+                  id="os-fornecedor"
+                  label="Fornecedor da peça"
+                  hint={newSupplier ? "Fornecedor novo: vai ser cadastrado ao salvar a OS." : "Escolha um cadastrado ou digite o nome de um novo."}
+                  value={v.supplier}
+                  onChange={(supplier) => set({ supplier })}
+                  options={supplierOptions}
+                  onPick={(supplier) => set({ supplier })}
+                  className="sm:col-span-2"
+                />
               </div>
 
               <div className="space-y-4">

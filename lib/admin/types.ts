@@ -172,8 +172,20 @@ export type ServicePayment = {
   feeAdjusted?: boolean;
 };
 
-/** Serviço do catálogo da assistência (Configurações). */
-export type RepairService = { id: string; name: string; price: number; warrantyDays: number; active: boolean };
+/** Serviço do catálogo da assistência. */
+export type RepairService = {
+  id: string;
+  name: string;
+  price: number;
+  warrantyDays: number;
+  active: boolean;
+  /** Tempo estimado, em minutos. */
+  estimatedMinutes?: number;
+  description?: string;
+};
+
+/** Fornecedor de peças da assistência. */
+export type ServiceSupplier = { id: string; name: string; phone?: string; email?: string; doc?: string; category?: string; notes?: string };
 
 export type StaffMember = { id: string; name: string; role: AdminRole };
 
@@ -185,7 +197,8 @@ export type ServiceOrder = {
   openedOn?: string;
   /** Previsão de entrega ("2026-12-11"). */
   dueDate?: string;
-  customer: { name: string; phone: string; doc?: string };
+  /** Nome e telefone do dia da OS; `id` é a ficha do cliente. */
+  customer: { id?: string; name: string; phone: string; doc?: string };
   device: { type: "celular" | "tablet"; brand: string; model: string; imei?: string; password?: string };
   problem: string;
   /** Laudo do técnico (interno). */
@@ -249,6 +262,7 @@ export type AdminData = {
   finance: FinanceEntry[];
   paymentMethods: PaymentSetting[];
   repairServices: RepairService[];
+  serviceSuppliers: ServiceSupplier[];
   staff: StaffMember[];
   cardMatches: CardMatch[];
 };

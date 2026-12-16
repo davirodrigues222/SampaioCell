@@ -22,7 +22,7 @@ export function useRemote<T>(key: string, load: () => Promise<T>) {
     let alive = true;
     run().then(
       (value) => alive && setState({ key, value }),
-      (e) => alive && setState((p) => ({ key, value: p.key === key ? p.value : undefined, error: friendly(e) })),
+      (e) => alive && setState((p) => ({ key, value: p.key === key ? p.value : undefined, error: errorMessage(e) })),
     );
     return () => {
       alive = false;
@@ -32,11 +32,14 @@ export function useRemote<T>(key: string, load: () => Promise<T>) {
   return { value: state.value, error: state.key === key ? state.error : undefined, loading: state.key !== key };
 }
 
-/** Função que ainda não existe no banco = falta rodar a migração. */
-function friendly(e: unknown) {
-  const code = e && typeof e === "object" && "code" in e ? e.code : "";
-  if (code === "PGRST202" || code === "PGRST205") return "Falta atualizar o banco: rode a migração 0016_painel_assistencia.sql no Supabase.";
-  return errorMessage(e);
+/** Texto da busca depois que a pessoa para de digitar. */
+export function useDebounced(text: string) {
+  const [value, setValue] = useState(text.trim());
+  useEffect(() => {
+    const t = setTimeout(() => setValue(text.trim()), 300);
+    return () => clearTimeout(t);
+  }, [text]);
+  return value;
 }
 
 /* ---------- Ordens de serviço ---------- */
@@ -124,6 +127,54 @@ export async function fetchServiceList(q: ServiceListQuery) {
       p_limit: q.limit,
     }),
   ) as ServiceListResult;
+}
+
+/* ---------- Clientes, serviços e fornecedores ---------- */
+
+export type CustomerFilter = "todos" | "abertas" | "sem-os";
+export type CustomerSort = "recentes" | "nome" | "gasto";
+export type CustomerSummary = {
+  id: string;
+  name: string;
+  phone: string;
+  doc: string | null;
+  orders: number;
+  open: number;
+  spent: number;
+  /** Última abertura ou entrega de OS ("2026-12-16"). */
+  lastVisit: string | null;
+};
+
+export async function fetchCustomers(q: { filter: CustomerFilter; search: string; sort: CustomerSort; limit: number }) {
+  return check(
+    await supabaseBrowser().rpc("service_customer_list", { p_filter: q.filter, p_search: q.search || null, p_sort: q.sort, p_limit: q.limit }),
+  ) as { total: number; counts: Record<CustomerFilter, number>; items: CustomerSummary[] };
+}
+
+export type CustomerOrder = ServiceOrderSummary & { imei: string | null; warrantyDays: number | null; openedOn: string };
+export type CustomerRecord = {
+  id: string;
+  name: string;
+  phone: string;
+  doc: string | null;
+  email: string | null;
+  notes: string | null;
+  createdAt: string;
+  /** Dados pessoais apagados (LGPD). */
+  anonymizedAt: string | null;
+  spent: number;
+  orders: CustomerOrder[];
+};
+
+/** Ficha do cliente com todas as OS; `null` se não existe. */
+export async function fetchCustomer(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return check(await supabaseBrowser().rpc("service_customer_record", { p_id: id })) as CustomerRecord | null;
+}
+
+/** Em quantas OS cada serviço e cada fornecedor aparece, pelo id. */
+export async function fetchCatalogUsage() {
+  return check(await supabaseBrowser().rpc("service_catalog_usage")) as { services: Record<string, number>; suppliers: Record<string, number> };
 }
 
 /* ---------- Caixa ---------- */

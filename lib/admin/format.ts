@@ -44,6 +44,14 @@ export function formatRelative(iso: string) {
 /** "2026-12-11" → "11/12/2026" (sem depender de fuso). */
 export const formatDay = (day: string) => day.split("-").reverse().join("/");
 
+/** Minutos em texto: 45 → "45 min", 90 → "1 h 30 min", 2880 → "2 dias". */
+export function formatDuration(minutes: number) {
+  if (minutes % 1440 === 0) return minutes === 1440 ? "1 dia" : `${minutes / 1440} dias`;
+  const h = Math.floor(minutes / 60);
+  const min = minutes % 60;
+  return [h && `${h} h`, min && `${min} min`].filter(Boolean).join(" ");
+}
+
 /** Soma dias úteis (segunda a sexta) a um dia "2026-12-11". */
 export function addBusinessDays(day: string, count: number) {
   const d = new Date(`${day}T12:00:00Z`);

@@ -13,6 +13,9 @@ import {
   Package,
   RefreshCw,
   Settings,
+  Tags,
+  Truck,
+  Users,
   WifiOff,
   ShoppingBag,
   Wallet,
@@ -61,7 +64,20 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
     subtitle: "Assistência técnica",
     groups: [
       { items: [{ href: "/admin/assistencia", label: "Painel", icon: LayoutDashboard }] },
-      { title: "Atendimento", items: [{ href: "/admin/os", label: "Ordens de serviço", icon: Wrench }] },
+      {
+        title: "Atendimento",
+        items: [
+          { href: "/admin/os", label: "Ordens de serviço", icon: Wrench },
+          { href: "/admin/assistencia/clientes", label: "Clientes", icon: Users },
+        ],
+      },
+      {
+        title: "Cadastros",
+        items: [
+          { href: "/admin/assistencia/servicos", label: "Serviços", icon: Tags },
+          { href: "/admin/assistencia/fornecedores", label: "Fornecedores", icon: Truck },
+        ],
+      },
       { title: "Financeiro", items: [{ href: "/admin/os/financeiro", label: "Caixa", icon: Wallet }] },
       { items: [{ href: "/admin/assistencia/configuracoes", label: settings, icon: Settings }] },
     ],
@@ -69,6 +85,7 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
       { href: "/admin/assistencia", label: "Painel", icon: LayoutDashboard },
       { href: "/admin/os", label: "Ordens de serviço", short: "OS", icon: Wrench },
       { href: "/admin/os/nova", label: "Nova OS", icon: CirclePlus },
+      { href: "/admin/assistencia/clientes", label: "Clientes", icon: Users },
       { href: "/admin/os/financeiro", label: "Caixa", icon: Wallet },
     ],
   },

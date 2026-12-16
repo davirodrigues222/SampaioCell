@@ -7,7 +7,6 @@ import { signOut, useAdminUser } from "@/lib/admin/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { FinanceArea } from "@/lib/admin/types";
 import { PaymentSettings } from "./payment-settings";
-import { RepairServiceSettings } from "./repair-services";
 import { TerminalList } from "./terminal-settings";
 import { AdminLoading, Card, PageTitle } from "./ui";
 
@@ -25,7 +24,7 @@ export function SettingsPage({ area }: { area: FinanceArea }) {
         title="Configurações"
         description={
           area === "assistencia"
-            ? "Serviços da assistência, sua conta, formas de pagamento e aparência do painel. As formas de pagamento valem também para a loja."
+            ? "Sua conta, formas de pagamento e aparência do painel. As formas de pagamento valem também para a loja."
             : "Sua conta, formas de pagamento, aparência do painel e acesso ao site. As formas de pagamento valem também para a assistência."
         }
       />
@@ -45,8 +44,6 @@ export function SettingsPage({ area }: { area: FinanceArea }) {
         </Card>
 
         <PaymentSettings />
-
-        {area === "assistencia" && <RepairServiceSettings />}
 
         <Card title="Maquininhas do Mercado Pago">
           <TerminalList />

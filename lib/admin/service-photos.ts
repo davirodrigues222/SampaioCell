@@ -36,6 +36,16 @@ export async function listServicePhotos(serviceOrderId: string): Promise<Service
   return signed.data.flatMap((s) => (s.signedUrl && s.path ? [{ path: s.path, url: s.signedUrl }] : []));
 }
 
+/** Apaga todas as fotos da OS. */
+export async function deleteServicePhotos(serviceOrderId: string) {
+  const { data, error } = await bucket().list(serviceOrderId, { limit: 1000 });
+  if (error) throw error;
+  if (!data.length) return;
+  const removed = await bucket().remove(data.map((f) => `${serviceOrderId}/${f.name}`));
+  if (removed.error) throw removed.error;
+  if (removed.data.length < data.length) throw new Error("Não deu para apagar todas as fotos. Tente de novo.");
+}
+
 export async function deleteServicePhoto(path: string) {
   const { error } = await bucket().remove([path]);
   if (error) throw error;

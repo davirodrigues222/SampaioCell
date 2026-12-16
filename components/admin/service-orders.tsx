@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Pencil } from "lucide-react";
+import { ArrowRight, MessageCircle, Pencil, UserRound } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
 import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
@@ -41,6 +41,8 @@ export function ServiceOrderDetail({ id }: { id: string }) {
   const idx = serviceFlow.indexOf(so.status);
   const next = idx >= 0 && idx < serviceFlow.length - 1 ? serviceFlow[idx + 1] : undefined;
   const first = so.customer.name.split(" ")[0];
+  // dados pessoais apagados (LGPD): o banco também não deixa editar
+  const erased = !so.customer.phone && so.customer.name === "Dados apagados";
   const technician = data.staff.find((s) => s.id === so.technicianId)?.name;
 
   const waMessage =
@@ -65,9 +67,11 @@ export function ServiceOrderDetail({ id }: { id: string }) {
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <Link href={`/admin/os/${so.id}/editar`} className={btn.secondary}>
-          <Pencil className="size-4" aria-hidden /> Editar OS
-        </Link>
+        {!erased && (
+          <Link href={`/admin/os/${so.id}/editar`} className={btn.secondary}>
+            <Pencil className="size-4" aria-hidden /> Editar OS
+          </Link>
+        )}
         <PrintReceipt so={so} />
       </div>
 
@@ -107,12 +111,19 @@ export function ServiceOrderDetail({ id }: { id: string }) {
           <Card title="Cliente">
             <div className="space-y-1 px-4 py-3 text-sm md:px-5">
               <p className="font-semibold">{so.customer.name}</p>
-              <p className="text-muted">{so.customer.phone}</p>
+              {so.customer.phone && <p className="text-muted">{so.customer.phone}</p>}
               {so.customer.doc && <p className="text-muted">CPF / CNPJ {so.customer.doc}</p>}
-              <a href={customerWhatsapp(so.customer.phone, waMessage)} target="_blank" rel="noopener noreferrer" className={`${btn.secondary} mt-3 w-full`}>
-                <MessageCircle className="size-4" aria-hidden />
-                {so.status === "pronto" ? "Avisar que está pronto" : so.status === "aguardando-aprovacao" ? "Enviar orçamento" : "Chamar no WhatsApp"}
-              </a>
+              {so.customer.phone && (
+                <a href={customerWhatsapp(so.customer.phone, waMessage)} target="_blank" rel="noopener noreferrer" className={`${btn.secondary} mt-3 w-full`}>
+                  <MessageCircle className="size-4" aria-hidden />
+                  {so.status === "pronto" ? "Avisar que está pronto" : so.status === "aguardando-aprovacao" ? "Enviar orçamento" : "Chamar no WhatsApp"}
+                </a>
+              )}
+              {so.customer.id && (
+                <Link href={`/admin/assistencia/clientes/${so.customer.id}`} className={`${btn.ghost} mt-2 w-full`}>
+                  <UserRound className="size-4" aria-hidden /> Ver ficha do cliente
+                </Link>
+              )}
             </div>
           </Card>
 

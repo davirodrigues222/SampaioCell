@@ -9,6 +9,7 @@ import { dayKey, formatDay, formatMonth, formatRelative, monthKey } from "@/lib/
 import { openServiceStatuses, serviceStatus } from "@/lib/admin/labels";
 import {
   fetchServiceList,
+  useDebounced,
   useRemote,
   type ServiceListFilter,
   type ServiceListResult,
@@ -18,7 +19,7 @@ import {
 import { useAdminData } from "@/lib/admin/store";
 import type { ServiceStatus } from "@/lib/admin/types";
 import { SearchBox } from "./orders";
-import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, LoadFailed, PageTitle, btn, inputClass } from "./ui";
+import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, ListFooter, LoadFailed, PageTitle, btn, inputClass } from "./ui";
 
 /** Uma OS numa lista. */
 export function ServiceOrderRow({ so: s }: { so: ServiceOrderSummary }) {
@@ -108,7 +109,7 @@ function FilteredList() {
   const [technician, setTechnician] = useState("");
   const [sort, setSort] = useState<ServiceListSort>("recentes");
   const [text, setText] = useState("");
-  const [search, setSearch] = useState("");
+  const search = useDebounced(text);
   const [showFilters, setShowFilters] = useState(() => !!params.get("periodo"));
   const [limit, setLimit] = useState(PAGE);
 
@@ -118,12 +119,6 @@ function FilteredList() {
   useEffect(() => {
     if (loaded) pills.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [loaded]);
-
-  // espera parar de digitar para buscar no banco
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(text.trim()), 300);
-    return () => clearTimeout(t);
-  }, [text]);
 
   const query = { status, search, technician, base, period, sort, limit };
   const { value: result, error, loading } = useRemote(JSON.stringify(query), () => fetchServiceList(query));
@@ -228,14 +223,7 @@ function FilteredList() {
                   <ServiceOrderRow key={s.id} so={s} />
                 ))}
               </ul>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm text-muted md:px-5">
-                <span aria-live="polite">Mostrando {result.items.length} de {result.total}</span>
-                {result.items.length < result.total && (
-                  <button type="button" onClick={() => setLimit((l) => l + PAGE)} disabled={loading} className={btn.secondary}>
-                    {loading ? "Buscando…" : "Mostrar mais"}
-                  </button>
-                )}
-              </div>
+              <ListFooter shown={result.items.length} total={result.total} loading={loading} onMore={() => setLimit((l) => l + PAGE)} />
             </>
           ) : (
             <EmptyState icon={Wrench} title="Nenhuma OS aqui" text="Mude os filtros ou a busca." />
