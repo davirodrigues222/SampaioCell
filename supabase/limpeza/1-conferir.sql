@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Limpeza dos testes, passo 1: CONFERIR. Só mostra, não apaga nada.
--- Lista tudo o que o passo 2 vai apagar (menos a linha ">>> PRODUTO QUE FICA"). Se aparecer algo de verdade,
+-- Lista tudo o que o passo 2 vai apagar (menos as linhas que começam com ">>>"). Se aparecer algo de verdade,
 -- NÃO rode o passo 2.
 -- Como usar: Supabase → SQL Editor → New query → cole este arquivo → Run.
 -- =====================================================================
@@ -29,5 +29,7 @@ from (
   select 9, 'Serviço', s.created_at, s.name, 'garantia de ' || s.warranty_days || ' dias', s.price from public.repair_services s
   union all
   select 10, 'Fornecedor', s.created_at, s.name, coalesce(s.phone, ''), null from public.service_suppliers s
+  union all
+  select 11, '>>> FICA: Caderninho', r.created_at, r.product, coalesce(r.customer_name, ''), null from public.product_requests r
 ) t
 order by ordem, t.quando;
