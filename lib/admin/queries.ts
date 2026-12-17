@@ -243,6 +243,40 @@ export async function fetchPartRefunds(q: { filter: RefundFilter; search: string
   };
 }
 
+/* ---------- Caderninho da loja ---------- */
+
+/** Produto que um cliente pediu e não tinha na loja. */
+export type ProductRequest = {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  product: string;
+  quantity: number;
+  customerName: string | null;
+  customerPhone: string | null;
+  note: string | null;
+  /** Vazio = ainda falta trazer. */
+  arrivedAt: string | null;
+};
+
+/** O que falta trazer vem primeiro; depois, o que chegou por último. */
+export async function fetchProductRequests(): Promise<ProductRequest[]> {
+  const rows = check(
+    await supabaseBrowser().from("product_requests").select("*").order("arrived_at", { ascending: false, nullsFirst: true }).order("created_at", { ascending: false }).limit(1000),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    createdAt: r.created_at,
+    createdBy: r.created_by,
+    product: r.product,
+    quantity: r.quantity,
+    customerName: r.customer_name,
+    customerPhone: r.customer_phone,
+    note: r.note,
+    arrivedAt: r.arrived_at,
+  }));
+}
+
 /* ---------- Orçamentos ---------- */
 
 export type QuoteFilter = "todos" | QuoteState;

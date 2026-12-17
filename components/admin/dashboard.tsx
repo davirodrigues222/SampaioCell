@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, Boxes, ChevronRight, PackagePlus, ShoppingBag, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, Boxes, ChevronRight, NotebookPen, PackagePlus, ShoppingBag, TrendingUp, Wallet } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatRelative, monthKey } from "@/lib/admin/format";
 import { orderStatus } from "@/lib/admin/labels";
@@ -37,6 +37,9 @@ export function Dashboard() {
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/vendas/nova" className={btn.primary}>
             <ShoppingBag className="size-4" aria-hidden /> Nova venda
+          </Link>
+          <Link href="/admin/caderninho" className={btn.secondary}>
+            <NotebookPen className="size-4" aria-hidden /> Caderninho
           </Link>
           <Link href="/admin/financeiro?novo=1" className={`${btn.secondary} max-sm:hidden`}>
             <Wallet className="size-4" aria-hidden /> Lançar no caixa

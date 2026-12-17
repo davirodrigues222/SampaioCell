@@ -255,7 +255,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0021_orcamentos.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0022_caderninho.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -715,6 +715,30 @@ export const adminActions = {
   /** Desfaz o recebimento ou, se ainda aguardava, a devolução. */
   async undoPartRefund(id: string) {
     check(await supabaseBrowser().rpc("undo_part_refund", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  /* Caderninho da loja */
+  async saveProductRequest(r: { id?: string; newId?: string; product: string; quantity: number; customerName: string; customerPhone: string; note: string }) {
+    const row = {
+      product: r.product.trim(),
+      quantity: r.quantity,
+      customer_name: r.customerName.trim() || null,
+      customer_phone: r.customerPhone.trim() || null,
+      note: r.note.trim() || null,
+    };
+    const table = supabaseBrowser().from("product_requests");
+    check(r.id ? await table.update(row).eq("id", r.id) : r.newId ? await table.upsert({ id: r.newId, ...row }) : await table.insert(row));
+    await reloadAdminData();
+  },
+
+  async markProductRequest(id: string, arrived: boolean) {
+    check(await supabaseBrowser().from("product_requests").update({ arrived_at: arrived ? new Date().toISOString() : null }).eq("id", id));
+    await reloadAdminData();
+  },
+
+  async deleteProductRequest(id: string) {
+    check(await supabaseBrowser().from("product_requests").delete().eq("id", id));
     await reloadAdminData();
   },
 
