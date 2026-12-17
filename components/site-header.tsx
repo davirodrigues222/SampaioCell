@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Clock, MapPin } from "lucide-react";
@@ -60,7 +61,9 @@ export function SiteHeader() {
           </Link>
 
           <nav aria-label="Principal" className="hidden lg:block">
-            <NavLinks items={navItems} />
+            <Suspense>
+              <NavLinks items={navItems} />
+            </Suspense>
           </nav>
 
           <div className="-mr-1.5 flex items-center gap-1">
@@ -68,7 +71,9 @@ export function SiteHeader() {
               <ThemeToggle />
             </div>
             <CartButton />
-            <MobileMenu items={navItems} />
+            <Suspense>
+              <MobileMenu items={navItems} />
+            </Suspense>
           </div>
         </div>
       </div>

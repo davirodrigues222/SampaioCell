@@ -4,8 +4,8 @@ import { usePathname } from "next/navigation";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "./icons";
 
-/** Páginas com barra de ação fixa no rodapé do celular: lá o botão some para não cobri-la. */
-const HIDDEN_ON_MOBILE = ["/produto/", "/sacola"];
+/** Páginas com botões de ação no rodapé do celular: lá o botão some para não cobri-los. */
+const HIDDEN_ON_MOBILE = ["/produto/", "/sacola", "/orcamento/"];
 
 /**
  * Botão flutuante do WhatsApp.

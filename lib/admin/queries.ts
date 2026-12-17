@@ -7,6 +7,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { check, errorMessage, toFinance, toReturn, useAdminData } from "./store";
+import type { QuoteOption, QuoteState } from "@/lib/quotes";
 import type { DayRange } from "./reports";
 import type { FinanceArea, FinanceEntry, PartLine, PartRefund, ServiceStatus } from "./types";
 
@@ -86,6 +87,8 @@ export type ServiceDashboardData = {
   /** Contas vencidas e as que vencem até daqui a 3 dias. */
   lateBills: number;
   dueBills: number;
+  /** Orçamentos autorizados que ainda não viraram OS. */
+  authorizedQuotes: number;
   attention: ServiceOrderSummary[];
 };
 
@@ -238,6 +241,56 @@ export async function fetchPartRefunds(q: { filter: RefundFilter; search: string
     pending: number;
     items: (PartRefund & { number: number; device: string })[];
   };
+}
+
+/* ---------- Orçamentos ---------- */
+
+export type QuoteFilter = "todos" | QuoteState;
+export type ServiceQuote = {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  /** Código do link do cliente. */
+  token: string;
+  state: QuoteState;
+  name: string;
+  phone: string;
+  deviceType: "celular" | "tablet";
+  brand: string;
+  model: string;
+  serviceId: string | null;
+  service: string;
+  warrantyDays: number;
+  gift: string | null;
+  payment: string | null;
+  note: string | null;
+  options: QuoteOption[];
+  validDays: number | null;
+  validUntil: string | null;
+  linkExpiresAt: string;
+  /** Posição da opção autorizada. */
+  chosen: number | null;
+  refuseReason: string | null;
+  answeredAt: string | null;
+  /** "cliente" (pelo link) ou quem da equipe registrou. */
+  answeredBy: string | null;
+  orderId: string | null;
+  orderNumber: number | null;
+  /** Dados pessoais apagados. */
+  erased: boolean;
+};
+
+export async function fetchQuotes(q: { filter: QuoteFilter; search: string; limit: number }) {
+  return check(await supabaseBrowser().rpc("service_quote_list", { p_filter: q.filter, p_search: q.search || null, p_limit: q.limit })) as {
+    total: number;
+    counts: Record<QuoteFilter, number>;
+    items: ServiceQuote[];
+  };
+}
+
+export async function fetchQuote(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return check(await supabaseBrowser().rpc("service_quote_record", { p_id: id })) as ServiceQuote | null;
 }
 
 /* ---------- Contas a pagar ---------- */

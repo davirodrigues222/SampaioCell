@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { BottomNav } from "./bottom-nav";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
@@ -18,8 +19,11 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <SiteFooter />
-      <WhatsAppFloat />
-      <BottomNav />
+      {/* leem o endereço da página, que no link do orçamento só se conhece na visita */}
+      <Suspense>
+        <WhatsAppFloat />
+        <BottomNav />
+      </Suspense>
     </div>
   );
 }

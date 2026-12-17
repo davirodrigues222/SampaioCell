@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, ChevronRight, CircleCheck, Cpu, Hourglass, PackageSearch, Pencil, Plus, ReceiptText, RotateCcw, Target, TrendingUp, Undo2, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { CalendarClock, ChevronRight, CircleCheck, Cpu, FileText, Hourglass, PackageSearch, Pencil, Plus, ReceiptText, RotateCcw, Target, TrendingUp, Undo2, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { dayKey, formatMonth, moneyInput, parseMoney } from "@/lib/admin/format";
 import { fetchServiceDashboard, useRemote, type ServiceDashboardData } from "@/lib/admin/queries";
@@ -66,6 +66,7 @@ export function ServiceDashboard() {
             />
           </div>
 
+          <Notice count={d.authorizedQuotes} one="orçamento autorizado: abra a OS" many="orçamentos autorizados: abra as OS" icon={FileText} href="/admin/assistencia/orcamentos?filtro=autorizado" />
           <Notice count={d.lateBills} one="conta vencida" many="contas vencidas" icon={ReceiptText} href="/admin/assistencia/contas?filtro=vencidas" />
           <Notice count={d.dueBills} one="conta vence nos próximos 3 dias" many="contas vencem nos próximos 3 dias" icon={ReceiptText} href="/admin/assistencia/contas" />
           <Notice count={d.openReturns} one="retorno em garantia em andamento" many="retornos em garantia em andamento" icon={RotateCcw} href="/admin/assistencia/garantias?filtro=retorno" />

@@ -42,6 +42,9 @@ export default function PrivacyPage() {
               ainda o estado do aparelho na entrada, com um checklist (tela, câmeras, bateria etc.) e fotos.
             </li>
             <li>
+              <strong>Ao pedir um orçamento de conserto:</strong> nome, WhatsApp, modelo do aparelho, serviço e a sua resposta. O link do orçamento mostra só o seu primeiro nome e para de funcionar em 90 dias.
+            </li>
+            <li>
               <strong>Ao conversar pelo WhatsApp:</strong> as mensagens e o número que você usa para falar com a gente.
             </li>
             <li>

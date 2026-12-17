@@ -10,6 +10,7 @@ import {
   ChartColumn,
   CirclePlus,
   Cpu,
+  FileText,
   LayoutDashboard,
   Menu,
   Package,
@@ -72,6 +73,7 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
         title: "Atendimento",
         items: [
           { href: "/admin/os", label: "Ordens de serviço", icon: Wrench },
+          { href: "/admin/assistencia/orcamentos", label: "Orçamentos", icon: FileText },
           { href: "/admin/assistencia/clientes", label: "Clientes", icon: Users },
           { href: "/admin/assistencia/garantias", label: "Garantias", icon: ShieldCheck },
         ],

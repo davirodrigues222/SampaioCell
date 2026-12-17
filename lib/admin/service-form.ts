@@ -1,7 +1,10 @@
 /** Regras do formulário da OS: valores iniciais, contas e validação (sem nada de tela). */
 import { resolvePayments, emptyPayLine, paymentsToSave, type PayLine } from "./fees";
+import { formatPrice } from "@/lib/format";
+import { optionName } from "@/lib/quotes";
 import { addBusinessDays, dayKey, moneyInput, parseMoney } from "./format";
 import { checklistItems } from "./labels";
+import type { ServiceQuote } from "./queries";
 import type { ServiceOrderInput } from "./store";
 import type { AdminData, AdminUser, Approval, CheckValue, PartLine, PartType, ServiceOrder, WarrantyType } from "./types";
 
@@ -79,6 +82,30 @@ export function newForm(user: AdminUser): FormState {
     payments: [emptyPayLine],
     checklist: fullChecklist("ok"),
     checklistNote: "",
+  };
+}
+
+/** OS nova a partir do orçamento autorizado. */
+export function formFromQuote(q: ServiceQuote): Partial<FormState> {
+  const option = q.options[q.chosen ?? 0];
+  const quality = (option.quality ?? "").toLowerCase();
+  // palpite pelo nome da peça; quem atende confere (e marca a autorização da peça compatível ou usada)
+  const partType: PartType = !quality ? "sem-troca" : /usad|retirad|recondic/.test(quality) ? "usada" : /^original/.test(quality) ? "original" : "compativel";
+  const notes = [`Orçamento autorizado: ${optionName(q.options, q.chosen ?? 0)}, ${formatPrice(option.price)}${option.description ? ` (${option.description})` : ""}.`, q.gift && `Brinde: ${q.gift}.`, q.note && `Obs.: ${q.note}`];
+  return {
+    name: q.name,
+    phone: q.phone,
+    type: q.deviceType,
+    brand: q.brand,
+    model: q.model,
+    problem: q.service,
+    warrantyType: "loja",
+    warrantyDays: String(q.warrantyDays),
+    serviceId: q.serviceId ?? "",
+    amount: moneyInput(option.price),
+    partType,
+    approval: "whatsapp",
+    internalNote: notes.filter(Boolean).join("\n"),
   };
 }
 

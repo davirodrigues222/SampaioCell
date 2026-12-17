@@ -11,6 +11,7 @@ import { customerWhatsapp, dayKey, formatDay, formatDuration, moneyInput } from 
 import { approvalLabel, checkValue, checklistItems, closedServiceStatuses, partType } from "@/lib/admin/labels";
 import {
   formFrom,
+  formFromQuote,
   fullChecklist,
   isValueLocked,
   needsAuthorization,
@@ -22,7 +23,7 @@ import {
   type FormState,
   type Problem,
 } from "@/lib/admin/service-form";
-import { fetchCustomer, fetchCustomers, fetchOrderStock, useDebounced, useRemote } from "@/lib/admin/queries";
+import { fetchCustomer, fetchCustomers, fetchOrderStock, fetchQuote, useDebounced, useRemote, type ServiceQuote } from "@/lib/admin/queries";
 import { uploadServicePhotos } from "@/lib/admin/service-photos";
 import { useAdminUser } from "@/lib/admin/session";
 import { adminActions, errorMessage, useAdminData, useServiceOrder } from "@/lib/admin/store";
@@ -32,7 +33,7 @@ import { PartsPicker } from "./parts-picker";
 import { PaymentLines } from "./payment-lines";
 import { PhotoPicker, type PickedPhoto } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
-import { AdminLoading, Card, ChoiceGroup, EmptyState, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
+import { AdminLoading, Card, ChoiceGroup, EmptyState, Field, LoadFailed, PageTitle, btn, inputClass, textareaClass } from "./ui";
 
 type OnSaved = (saved: { id: string; number: number }, failedPhotos: number) => void;
 
@@ -43,11 +44,55 @@ type Created = { id: string; number: number; failedPhotos: number };
 export function NewServiceOrder() {
   // o Next guarda o estado das telas visitadas: entrar de novo em "Nova OS" precisa abrir um formulário limpo
   const { bfcacheId } = useRouter();
-  const customerId = useSearchParams().get("cliente") ?? "";
-  return <NewServiceOrderSession key={`${bfcacheId}?${customerId}`} customerId={customerId} />;
+  const params = useSearchParams();
+  const customerId = params.get("cliente") ?? "";
+  const quoteId = params.get("orcamento") ?? "";
+  const key = `${bfcacheId}?${customerId}&${quoteId}`;
+  return quoteId ? <QuoteOrderSession key={key} quoteId={quoteId} /> : <NewServiceOrderSession key={key} customerId={customerId} />;
 }
 
-type Prefill = Partial<Pick<FormState, "name" | "phone" | "doc">>;
+type Prefill = Partial<FormState>;
+
+/** OS aberta a partir de um orçamento autorizado. */
+function QuoteOrderSession({ quoteId }: { quoteId: string }) {
+  const router = useRouter();
+  const [created, setCreated] = useState<Created | null>(null);
+  const { value, error, loading } = useRemote(quoteId, () => fetchQuote(quoteId));
+  // salvar recarrega o painel: o formulário segue com o orçamento de quando abriu (o banco garante uma OS só)
+  const [q, setQ] = useState<ServiceQuote | null>(null);
+  if (value && !loading && !q) setQ(value);
+  if (created) return <CreatedScreen created={created} onAnother={() => router.replace("/admin/os/nova")} />;
+  if (!q && loading) return <AdminLoading />;
+  const back = { href: "/admin/assistencia/orcamentos", label: "Orçamentos" };
+  if (!q || q.orderId || q.state !== "autorizado" || q.erased) {
+    return (
+      <>
+        <PageTitle title="Abrir OS do orçamento" back={back} />
+        {error ? (
+          <LoadFailed message={error} />
+        ) : (
+          <Card>
+            <EmptyState icon={Wrench} title={q?.orderId ? `Este orçamento já virou a OS #${q.orderNumber}` : "Este orçamento não pode abrir OS"} text={q?.orderId ? undefined : "Só orçamento autorizado pelo cliente abre OS."} />
+            {q?.orderId && <p className="pb-8 text-center"><Link href={`/admin/os/${q.orderId}`} className={btn.primary}>Ver a OS</Link></p>}
+          </Card>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <PageTitle title="Nova ordem de serviço" back={back} description={`Do orçamento autorizado de ${q.name}. Confira os dados antes de salvar.`} />
+      <ServiceOrderForm
+        prefill={formFromQuote(q)}
+        quoteId={q.id}
+        onSaved={(saved, failedPhotos) => {
+          setCreated({ id: saved.id, number: saved.number, failedPhotos });
+          window.scrollTo({ top: 0 });
+        }}
+      />
+    </>
+  );
+}
 
 /** `customerId`: aberta pela ficha do cliente, já com os dados dele. */
 function NewServiceOrderSession({ customerId }: { customerId: string }) {
@@ -167,14 +212,14 @@ const warrantyShortcuts = ["90", "180", "365"];
 
 const isPhone = () => window.matchMedia("(max-width: 767.98px)").matches;
 
-function ServiceOrderForm({ so, parts, prefill, onSaved }: { so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; onSaved: OnSaved }) {
+function ServiceOrderForm({ so, parts, prefill, quoteId, onSaved }: { so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; quoteId?: string; onSaved: OnSaved }) {
   const data = useAdminData();
   const user = useAdminUser();
   if (!data || !user) return <AdminLoading />;
-  return <FormBody data={data} user={user} so={so} parts={parts} prefill={prefill} onSaved={onSaved} />;
+  return <FormBody data={data} user={user} so={so} parts={parts} prefill={prefill} quoteId={quoteId} onSaved={onSaved} />;
 }
 
-function FormBody({ data, user, so, parts, prefill, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; onSaved: OnSaved }) {
+function FormBody({ data, user, so, parts, prefill, quoteId, onSaved }: { data: AdminData; user: AdminUser; so?: ServiceOrder; parts?: PartLine[]; prefill?: Prefill; quoteId?: string; onSaved: OnSaved }) {
   const [v, setV] = useState<FormState>(() => (so ? formFrom(so, parts) : { ...newForm(user), ...prefill }));
   const [clientSearch, setClientSearch] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
@@ -268,7 +313,7 @@ function FormBody({ data, user, so, parts, prefill, onSaved }: { data: AdminData
     setError("");
     setStatus(so ? "Salvando…" : "Registrando ordem...");
     try {
-      const saved = await adminActions.saveServiceOrder(so?.id ?? null, toInput(v, data, !so));
+      const saved = await adminActions.saveServiceOrder(so?.id ?? null, toInput(v, data, !so), quoteId);
       const failed = await uploadServicePhotos(saved.id, photos.map((p) => p.file), (n) => setStatus(`Enviando ${n} de ${photos.length}`));
       onSaved(saved, failed.length);
     } catch (e) {

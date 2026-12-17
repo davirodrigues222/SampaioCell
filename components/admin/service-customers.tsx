@@ -385,7 +385,7 @@ function RemoveCustomer({ c, open, warranties }: { c: CustomerRecord; open: numb
     const sure = await confirmDialog({
       title: "Apagar os dados pessoais?",
       message:
-        `Some o nome, o telefone, o CPF, o e-mail, o IMEI, as anotações e as fotos do cadastro e de ${c.orders.length === 1 ? "1 OS" : `${c.orders.length} OS`}. ` +
+        `Some o nome, o telefone, o CPF, o e-mail, o IMEI, as anotações e as fotos do cadastro, dos orçamentos com este telefone e de ${c.orders.length === 1 ? "1 OS" : `${c.orders.length} OS`}. ` +
         "Ficam o aparelho, o defeito, o laudo, as datas e os valores." +
         (warranties ? `\n\nAtenção: ${warranties === 1 ? "1 OS ainda está" : `${warranties} OS ainda estão`} na garantia, e o cliente não vai mais conseguir consultar pelo site.` : "") +
         "\n\nNão dá para desfazer.",

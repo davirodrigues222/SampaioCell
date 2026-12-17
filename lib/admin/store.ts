@@ -28,6 +28,7 @@ import type {
   StockMove,
   StockReason,
 } from "./types";
+import type { ServiceQuote } from "./queries";
 
 /* ---------- Conversão: linha do banco → formato das telas ---------- */
 
@@ -254,7 +255,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0020_contas_relatorios.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0021_orcamentos.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -590,8 +591,12 @@ export const adminActions = {
 
   /* Ordens de serviço */
   /** Abre (sem id) ou edita uma OS. Os valores e as taxas são conferidos no banco. */
-  async saveServiceOrder(id: string | null, input: ServiceOrderInput) {
-    const saved = check(await supabaseBrowser().rpc("save_service_order", { p_id: id, p_data: input })) as { id: string; number: number };
+  /** `quoteId`: OS nova de um orçamento autorizado (cada um abre uma só). */
+  async saveServiceOrder(id: string | null, input: ServiceOrderInput, quoteId?: string) {
+    const sb = supabaseBrowser();
+    const saved = check(
+      quoteId && !id ? await sb.rpc("open_quote_order", { p_quote: quoteId, p_data: input }) : await sb.rpc("save_service_order", { p_id: id, p_data: input }),
+    ) as { id: string; number: number };
     await reloadAdminData();
     return saved;
   },
@@ -710,6 +715,34 @@ export const adminActions = {
   /** Desfaz o recebimento ou, se ainda aguardava, a devolução. */
   async undoPartRefund(id: string) {
     check(await supabaseBrowser().rpc("undo_part_refund", { p_id: id }));
+    await reloadAdminData();
+  },
+
+  /* Orçamentos */
+  /** Cria (sem id) ou edita e devolve como ficou. `newId` evita orçamento repetido em clique duplo. */
+  async saveQuote(
+    id: string | null,
+    input: Pick<ServiceQuote, "name" | "phone" | "deviceType" | "brand" | "model" | "serviceId" | "service" | "warrantyDays" | "validDays"> & {
+      newId?: string;
+      gift: string;
+      payment: string;
+      note: string;
+      options: { quality: string; price: number; description: string }[];
+    },
+  ) {
+    const saved = check(await supabaseBrowser().rpc("save_service_quote", { p_id: id, p_data: input })) as ServiceQuote;
+    await reloadAdminData();
+    return saved;
+  },
+
+  /** Resposta que chegou por mensagem ou no balcão; `option` nulo = recusou. */
+  async registerQuoteAnswer(id: string, option: number | null, reason: string) {
+    check(await supabaseBrowser().rpc("register_quote_answer", { p_id: id, p_option: option, p_reason: reason }));
+    await reloadAdminData();
+  },
+
+  async deleteQuote(id: string) {
+    check(await supabaseBrowser().rpc("delete_service_quote", { p_id: id }));
     await reloadAdminData();
   },
 
