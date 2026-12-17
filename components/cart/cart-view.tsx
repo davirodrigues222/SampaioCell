@@ -2,9 +2,8 @@
 
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bike, CreditCard, MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
-import { quoteShipping, startOnlineCheckout } from "@/app/(site)/sacola/actions";
-import { addressText, cleanAddress, DELIVERY_RADIUS_KM, emptyAddress, type Address, type ShippingQuote } from "@/lib/delivery";
+import { CreditCard, MapPin, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
+import { startOnlineCheckout } from "@/app/(site)/sacola/actions";
 import { formatPrice } from "@/lib/format";
 import { store } from "@/lib/store-info";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -12,13 +11,11 @@ import { whatsappUrl } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "../icons";
 import { CartSkeleton } from "../skeletons";
 import { cart, cartCount, cartTotal, useCart, type CartItem } from "./cart-store";
-import { DeliveryAddress } from "./delivery-address";
 import { StickyBar, useOffscreen } from "./sticky-buy-bar";
 
-type Delivery = "local" | "casa" | "nacional";
+type Delivery = "local" | "nacional";
 
-function buildOrderMessage(items: CartItem[], name: string, delivery: Delivery, address: Address, orderNumber?: number) {
-  const home = cleanAddress(address);
+function buildOrderMessage(items: CartItem[], name: string, delivery: Delivery, orderNumber?: number) {
   const lines = items.map((i) => `• ${i.quantity}x ${i.name} — ${formatPrice(i.price * i.quantity)}`);
   return [
     orderNumber
@@ -31,8 +28,6 @@ function buildOrderMessage(items: CartItem[], name: string, delivery: Delivery, 
     "",
     delivery === "local"
       ? "Entrega: retirada na loja / Uber Flash (Fortaleza e RMF)"
-      : delivery === "casa"
-      ? `Entrega em casa (frete a combinar)${"address" in home ? `: ${addressText(home.address)}` : ""}`
       : "Entrega: envio para fora de Fortaleza",
     name.trim() ? `Nome: ${name.trim()}` : null,
     "",
@@ -50,15 +45,12 @@ const stepButton =
 /** Erros de validação que vêm do banco e o cliente consegue corrigir. */
 const fixableErrors = ["informe seu nome", "telefone inválido", "nenhum produto disponível"];
 
-export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boolean; homeDelivery: boolean }) {
+export function CartView({ onlinePayment }: { onlinePayment: boolean }) {
   const items = useCart();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
   const [delivery, setDelivery] = useState<Delivery>("local");
-  const [address, setAddress] = useState(emptyAddress);
-  // frete do endereço digitado; mudou o endereço, calcula de novo
-  const [quote, setQuote] = useState<ShippingQuote | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   // a sacola fica no navegador: até a página "acordar" no cliente, mostra o esqueleto em vez de "vazia"
@@ -83,11 +75,9 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
     );
   }
 
-  const needsQuote = delivery === "casa" && !quote;
-  const shipping = delivery === "casa" && quote ? quote.fee : 0;
-  const total = cartTotal(items) + shipping;
+  const total = cartTotal(items);
   // fora de Fortaleza o frete ainda é combinado antes: o pagamento online fica só para a região
-  const canPayOnline = onlinePayment && delivery !== "nacional";
+  const canPayOnline = onlinePayment && delivery === "local";
   const count = cartCount(items);
 
   /** Confere nome e telefone; se faltar, avisa e leva o cliente até o formulário. */
@@ -96,26 +86,6 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
     setError("Informe seu nome e WhatsApp com DDD para a loja confirmar o pedido.");
     document.getElementById("finalizar")?.scrollIntoView({ block: "center" });
     return false;
-  }
-
-  async function calculateShipping() {
-    if (sending) return;
-    const clean = cleanAddress(address);
-    if ("error" in clean) {
-      setError(clean.error);
-      document.getElementById("finalizar")?.scrollIntoView({ block: "center" });
-      return;
-    }
-    setSending(true);
-    setError("");
-    try {
-      const result = await quoteShipping(clean.address);
-      if ("fee" in result) setQuote(result);
-      else setError(result.error);
-    } catch {
-      setError("Não foi possível calcular o frete agora. Tente de novo ou finalize pelo WhatsApp.");
-    }
-    setSending(false);
   }
 
   /** Grava o pedido e abre a página de pagamento do Mercado Pago. A sacola só esvazia depois de pago. */
@@ -128,15 +98,12 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
         name: name.trim(),
         phone: phone.trim(),
         items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
-        delivery: delivery === "casa" && quote ? { address, fee: quote.fee } : undefined,
       });
       if ("url" in result) {
         window.location.href = result.url;
         return;
       }
-      const { error: message, fee } = result;
-      if (fee) setQuote((q) => q && { ...q, fee });
-      setError(message);
+      setError(result.error);
     } catch {
       setError("Não foi possível abrir o pagamento agora. Tente de novo ou finalize pelo WhatsApp.");
     }
@@ -151,8 +118,8 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
     const { data, error: rpcError } = await supabaseBrowser().rpc("create_site_order", {
       p_name: name.trim(),
       p_phone: phone.trim(),
-      p_city: delivery === "nacional" ? city.trim() : "Fortaleza/RMF",
-      p_channel: delivery === "nacional" ? "online" : "whatsapp",
+      p_city: delivery === "local" ? "Fortaleza/RMF" : city.trim(),
+      p_channel: delivery === "local" ? "whatsapp" : "online",
       p_items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
     });
     if (rpcError && fixableErrors.some((m) => rpcError.message.includes(m))) {
@@ -161,7 +128,7 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
       return;
     }
     // mesmo se a gravação falhar (sem internet, etc.), o cliente segue para o WhatsApp: a venda não se perde
-    const message = buildOrderMessage(items, name, delivery, address, rpcError ? undefined : (data as number));
+    const message = buildOrderMessage(items, name, delivery, rpcError ? undefined : (data as number));
     if (!rpcError) cart.clear();
     window.location.href = whatsappUrl(message);
   }
@@ -237,23 +204,14 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-semibold">{homeDelivery ? "Como você quer receber?" : "Onde você está?"}</legend>
+          <legend className="mb-2 text-sm font-semibold">Onde você está?</legend>
           <DeliveryOption
             checked={delivery === "local"}
             onChange={() => setDelivery("local")}
             icon={<MapPin className="size-5 text-accent" aria-hidden />}
-            title={homeDelivery ? "Retirar na loja" : "Fortaleza e Região Metropolitana"}
-            text={homeDelivery ? "Grátis. Você também pode mandar um Uber Flash buscar." : "Retire na loja ou peça um Uber Flash para buscar."}
+            title="Fortaleza e Região Metropolitana"
+            text="Retire na loja ou peça um Uber Flash para buscar."
           />
-          {homeDelivery && (
-            <DeliveryOption
-              checked={delivery === "casa"}
-              onChange={() => setDelivery("casa")}
-              icon={<Bike className="size-5 text-accent" aria-hidden />}
-              title="Receber em casa"
-              text={`Para endereços até ${DELIVERY_RADIUS_KM} km da loja. O frete é calculado na hora.`}
-            />
-          )}
           <DeliveryOption
             checked={delivery === "nacional"}
             onChange={() => setDelivery("nacional")}
@@ -303,18 +261,6 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
           </label>
         )}
 
-        {delivery === "casa" && (
-          <DeliveryAddress
-            address={address}
-            quote={quote}
-            disabled={sending}
-            onChange={(a) => {
-              setAddress(a);
-              setQuote(null);
-            }}
-          />
-        )}
-
         {error && (
           <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
             {error}
@@ -324,12 +270,12 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
           <button
             id="finalizar"
             type="button"
-            onClick={needsQuote ? calculateShipping : payOnline}
+            onClick={payOnline}
             disabled={sending}
             className="pressable flex h-12 w-full items-center justify-center gap-2 rounded-full bg-brand-orange font-semibold text-black hover:bg-brand-orange-strong disabled:opacity-70"
           >
-            {needsQuote ? <Bike className="size-5" aria-hidden /> : <CreditCard className="size-5" aria-hidden />}
-            {sending ? "Aguarde…" : needsQuote ? "Calcular o frete" : "Pagar agora (Pix ou cartão)"}
+            <CreditCard className="size-5" aria-hidden />
+            {sending ? "Aguarde…" : "Pagar agora (Pix ou cartão)"}
           </button>
         )}
         <button
@@ -343,9 +289,7 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
           {sending ? "Aguarde…" : canPayOnline ? "Combinar pelo WhatsApp" : "Finalizar pedido no WhatsApp"}
         </button>
         <p className="text-xs leading-relaxed text-muted">
-          {delivery === "casa"
-            ? "O pagamento é feito com segurança no Mercado Pago, já com o frete. Depois de pago, a loja prepara o pacote e chama o entregador no horário de funcionamento."
-            : canPayOnline
+          {canPayOnline
             ? "O pagamento é feito com segurança no Mercado Pago. Depois de pagar, você envia a confirmação para o WhatsApp da loja e combina a retirada ou a entrega (o transporte não está incluído)."
             : "Você será direcionado ao WhatsApp da loja com o resumo do pedido para combinar pagamento (Pix, cartão ou dinheiro) e retirada."}
           {delivery === "nacional" && " Para envios, calculamos o frete e combinamos tudo por lá."}
@@ -367,13 +311,13 @@ export function CartView({ onlinePayment, homeDelivery }: { onlinePayment: boole
         </div>
         <button
           type="button"
-          onClick={!canPayOnline ? finalize : needsQuote ? calculateShipping : payOnline}
+          onClick={canPayOnline ? payOnline : finalize}
           disabled={sending}
           tabIndex={finalizeOffscreen ? undefined : -1}
           className={`pressable flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-4 font-semibold text-black active:brightness-95 disabled:opacity-70 ${canPayOnline ? "bg-brand-orange" : "bg-[#25D366]"}`}
         >
-          {needsQuote ? <Bike className="size-5 shrink-0" aria-hidden /> : canPayOnline ? <CreditCard className="size-5 shrink-0" aria-hidden /> : <WhatsAppIcon className="size-5 shrink-0" />}
-          {sending ? "Aguarde…" : needsQuote ? "Calcular o frete" : canPayOnline ? "Pagar agora" : "Finalizar"}
+          {canPayOnline ? <CreditCard className="size-5 shrink-0" aria-hidden /> : <WhatsAppIcon className="size-5 shrink-0" />}
+          {sending ? "Aguarde…" : canPayOnline ? "Pagar agora" : "Finalizar"}
         </button>
       </StickyBar>
     </div>
