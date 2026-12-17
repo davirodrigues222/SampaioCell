@@ -10,6 +10,7 @@ import { adminActions, isAwaitingPayment, orderTotal, useAdminData } from "@/lib
 import { runOrAlert, useAction } from "./use-action";
 import { OrderReturnDialog } from "./order-return";
 import type { Order, OrderChannel, OrderStatus } from "@/lib/admin/types";
+import { OrderDelivery } from "./order-delivery";
 import { CardCheck, orderRows } from "./card-check";
 import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, EmptyState, Field, FilterPills, PageTitle, btn, inputClass, textareaClass } from "./ui";
@@ -120,7 +121,7 @@ export function OrdersList() {
                       <span className="text-muted tabular-nums">#{o.number}</span> {o.customer.name}
                     </p>
                     <p className="truncate text-sm text-muted">
-                      {orderChannel[o.channel]} · {o.mpPaymentId && o.paid ? "Pago online · " : ""}{formatRelative(o.createdAt)}
+                      {orderChannel[o.channel]} · {o.shipping > 0 ? "Com entrega · " : ""}{o.mpPaymentId && o.paid ? "Pago online · " : ""}{formatRelative(o.createdAt)}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
@@ -214,6 +215,7 @@ export function OrderDetail({ id }: { id: string }) {
                   title: `Cancelar o pedido #${order.number}?`,
                   message: [
                     order.stockTaken && "Os itens voltam para o estoque.",
+                    order.shipping > 0 && "Se o entregador já foi chamado, cancele também a entrega, no quadro Entrega.",
                     order.mpPaymentId && order.paid && "Atenção: ele foi pago online. O dinheiro NÃO volta sozinho: devolva pelo aplicativo do Mercado Pago.",
                   ]
                     .filter(Boolean)
@@ -300,6 +302,8 @@ export function OrderDetail({ id }: { id: string }) {
               )}
             </div>
           </Card>
+
+          {order.shipping > 0 && <OrderDelivery order={order} />}
 
           <Card title="Pagamento">
             <div className="space-y-3 px-4 py-3 text-sm md:px-5">

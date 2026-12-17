@@ -255,7 +255,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0023_taxa_online.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0024_entrega.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";

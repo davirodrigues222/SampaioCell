@@ -41,9 +41,10 @@ export default function TermsPage() {
         <LegalSection id="pedidos" title="3. Como funcionam os pedidos pelo site">
           <ul>
             <li>Ao finalizar a sacola, o pedido é registrado no nosso sistema e você escolhe entre pagar pelo site (quando disponível) ou combinar tudo pelo WhatsApp.</li>
-            <li>No <strong>pagamento pelo site</strong>, o pedido é confirmado quando o Mercado Pago aprova o pagamento. Depois, você envia a confirmação pelo WhatsApp para combinar a retirada ou a entrega.</li>
+            <li>No <strong>pagamento pelo site</strong>, o pedido é confirmado quando o Mercado Pago aprova o pagamento. Depois, você envia a confirmação pelo WhatsApp para combinar a retirada. Se escolheu receber em casa, a entrega já está paga.</li>
             <li>No <strong>pedido pelo WhatsApp</strong>, ele só está confirmado depois que a loja responde e combina com você o pagamento e a entrega.</li>
             <li>Em Fortaleza e Região Metropolitana, você pode retirar na loja ou pedir um Uber Flash (ou serviço parecido) para buscar. O custo e a contratação desse transporte são por sua conta.</li>
+            <li><strong>Receber em casa</strong> (quando disponível): para endereços próximos à loja, o site calcula o frete antes do pagamento e ele é cobrado junto com o pedido. A loja chama um entregador da Uber no horário de funcionamento. Confira bem o endereço e esteja no local para receber: se a entrega não puder ser feita, o pacote volta para a loja e combinamos com você uma nova entrega, que pode ter outro frete.</li>
             <li>Para outras cidades, o frete e o prazo são combinados pelo WhatsApp antes do pagamento.</li>
             <li>Podemos cancelar um pedido sem custo para você, por exemplo se o produto acabar. Se você já tiver pago, devolvemos o valor integral.</li>
           </ul>

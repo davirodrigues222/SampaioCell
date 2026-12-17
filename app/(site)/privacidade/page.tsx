@@ -55,7 +55,7 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
-            <strong>Pelo site, não pedimos CPF, endereço completo nem dados de cartão.</strong> Se um envio precisar do endereço, ele é combinado pelo WhatsApp. Na
+            <strong>Pelo site, não pedimos CPF nem dados de cartão.</strong> O endereço só é pedido se você escolher receber em casa. Para outras cidades, ele é combinado pelo WhatsApp. Na
             assistência, o CPF é opcional e serve só para identificar você no comprovante da ordem de serviço.
           </p>
         </LegalSection>
@@ -88,6 +88,7 @@ export default function PrivacyPage() {
             <li><strong>Vercel:</strong> hospedagem do site.</li>
             <li><strong>WhatsApp (Meta):</strong> quando você envia a mensagem do pedido ou fala com a gente por lá.</li>
             <li><strong>Google Maps:</strong> o mapa da loja (na página inicial, em Sobre e em Contato) é carregado do Google, que pode coletar dados de acesso conforme a política dele.</li>
+            <li><strong>Uber:</strong> se você escolher receber em casa, recebe o endereço para calcular o frete e, depois do pagamento, o nome, o telefone, o endereço e os produtos do pedido, para o entregador fazer a entrega.</li>
             <li><strong>Transportadora</strong>, quando houver envio para outra cidade: nome e endereço de entrega.</li>
           </ul>
           <p>

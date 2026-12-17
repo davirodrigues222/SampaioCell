@@ -1,4 +1,5 @@
 import "server-only";
+import type { DeliveryStatus } from "./delivery";
 import { SITE_URL } from "./site-url";
 import { store } from "./store-info";
 import { supabaseAdmin } from "./supabase/admin";
@@ -58,6 +59,8 @@ export type OnlineOrder = {
   number: number;
   token: string;
   items: { id: string; name: string; price: number; quantity: number }[];
+  /** Frete, quando a loja entrega. */
+  shipping?: number;
 };
 
 /** Cria a cobrança no Mercado Pago e devolve o endereço da página de pagamento. */
@@ -65,7 +68,9 @@ export async function createCheckout(order: OnlineOrder): Promise<string> {
   const back = `${SITE_URL}/pedido?codigo=${order.token}`;
   // no computador (localhost) o Mercado Pago não tem como voltar para o site
   const publicSite = SITE_URL.startsWith("https://");
-  const cents = order.items.reduce((sum, i) => sum + Math.round(Number(i.price) * 100) * i.quantity, 0);
+  const lines = order.items.map((i) => ({ title: i.name.slice(0, 256), quantity: i.quantity, price: Number(i.price) }));
+  if (order.shipping) lines.push({ title: "Entrega", quantity: 1, price: Number(order.shipping) });
+  const cents = lines.reduce((sum, l) => sum + Math.round(l.price * 100) * l.quantity, 0);
 
   const res = await mercadoPago("/v1/orders", {
     method: "POST",
@@ -77,11 +82,7 @@ export async function createCheckout(order: OnlineOrder): Promise<string> {
       external_reference: order.token,
       description: `${store.name} - pedido ${order.number}`,
       expiration_time: "P1D",
-      items: order.items.map((i) => ({
-        title: i.name.slice(0, 256),
-        quantity: i.quantity,
-        unit_price: Number(i.price).toFixed(2),
-      })),
+      items: lines.map(({ price, ...line }) => ({ ...line, unit_price: price.toFixed(2) })),
       config: {
         // boleto leva dias para compensar e o estoque não fica reservado
         payment_method: { not_allowed_types: ["ticket"] },
@@ -202,6 +203,9 @@ export type OnlineOrderStatus = {
   paymentLabel: string | null;
   mpOrderId: string | null;
   total: number;
+  /** Os dois campos abaixo nascem na migração 0024. */
+  shipping?: number;
+  delivery?: { status: DeliveryStatus; trackingUrl: string | null } | null;
   items: { name: string; price: number; quantity: number }[];
 };
 

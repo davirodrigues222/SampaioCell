@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { check, errorMessage, toFinance, toReturn, useAdminData } from "./store";
 import type { QuoteOption, QuoteState } from "@/lib/quotes";
+import type { Address, DeliveryStatus } from "@/lib/delivery";
 import type { DayRange } from "./reports";
 import type { FinanceArea, FinanceEntry, PartLine, PartRefund, ServiceStatus } from "./types";
 
@@ -42,6 +43,24 @@ export function useDebounced(text: string) {
     return () => clearTimeout(t);
   }, [text]);
   return value;
+}
+
+/* ---------- Entrega dos pedidos ---------- */
+
+/** Entrega do pedido (`null` se ele não tem, ou se a migração 0024 ainda não rodou). */
+export async function fetchOrderDelivery(orderId: string) {
+  const res = await supabaseBrowser().from("order_deliveries").select("*").eq("order_id", orderId).limit(1);
+  if (res.error?.code === "PGRST205") return null;
+  const r = check(res)[0];
+  if (!r) return null;
+  return {
+    address: r.address as Address,
+    status: r.status as DeliveryStatus,
+    trackingUrl: (r.tracking_url as string | null) ?? undefined,
+    courier: (r.courier_name as string | null) ?? undefined,
+    cost: Number(r.cost ?? 0),
+    live: r.live === true,
+  };
 }
 
 /* ---------- Ordens de serviço ---------- */

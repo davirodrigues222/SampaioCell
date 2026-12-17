@@ -135,7 +135,7 @@ function FinanceBook({ area }: { area: FinanceArea }) {
 
 function EntryRow({ entry: f }: { entry: FinanceEntry }) {
   // a taxa de cartão pode ser de uma venda ou de uma OS: o caixa diz qual
-  const href = !f.ref ? undefined : f.ref.kind === "reembolso" ? "/admin/assistencia/pecas/devolucoes" : f.ref.kind === "conta" ? "/admin/assistencia/contas?filtro=pagas" : `/admin/${f.area === "assistencia" ? "os" : "vendas"}/${f.ref.id}`;
+  const href = !f.ref || f.ref.kind === "entrega" ? undefined : f.ref.kind === "reembolso" ? "/admin/assistencia/pecas/devolucoes" : f.ref.kind === "conta" ? "/admin/assistencia/contas?filtro=pagas" : `/admin/${f.area === "assistencia" ? "os" : "vendas"}/${f.ref.id}`;
   return (
     <li className="flex min-h-16 items-center gap-3 px-4 py-2 md:px-5">
       <span className="hidden w-14 shrink-0 text-sm whitespace-nowrap text-muted tabular-nums sm:block">{formatShortDate(f.date)}</span>

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { CircleCheck, CircleX, Clock } from "lucide-react";
+import { CircleCheck, CircleX, Clock, MapPin } from "lucide-react";
 import { ClearCart, WaitForPayment } from "@/components/cart/order-confirmation";
 import { WhatsAppIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
+import { isDeliveryActive, type DeliveryStatus } from "@/lib/delivery";
 import { formatPrice } from "@/lib/format";
 import { getOnlineOrder, type OnlineOrderStatus } from "@/lib/payments";
 import { store } from "@/lib/store-info";
@@ -20,18 +21,32 @@ export const metadata: Metadata = {
 const button =
   "pressable inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 font-semibold text-black";
 
+const waiting = "A loja vai preparar o pacote e chamar o entregador no horário de funcionamento. Guarde esta página: o acompanhamento aparece aqui.";
+const deliveryText: Record<DeliveryStatus, string> = {
+  aguardando: waiting,
+  pedindo: waiting,
+  procurando: "Estamos chamando um entregador para o seu pedido.",
+  buscando: "O entregador está indo buscar o seu pedido na loja.",
+  coletado: "O entregador já está com o seu pedido.",
+  "a-caminho": "O seu pedido está a caminho.",
+  entregue: "Pedido entregue. Obrigado pela compra!",
+  cancelada: waiting,
+  devolvida: "O entregador não conseguiu entregar e o pacote voltou para a loja. Fale com a gente pelo WhatsApp.",
+};
+
 function confirmationMessage(order: OnlineOrderStatus) {
   return [
     `Olá, ${store.name}! Paguei o pedido nº ${order.number} pelo site. ✅`,
     "",
     ...order.items.map((i) => `• ${i.quantity}x ${i.name} — ${formatPrice(i.price * i.quantity)}`),
+    order.shipping ? `• Entrega — ${formatPrice(order.shipping)}` : null,
     "",
     `*Total pago: ${formatPrice(order.total)}*`,
     order.paymentLabel ? `Pagamento: ${order.paymentLabel}` : null,
     order.paymentId ? `Nº do pagamento: ${order.paymentId}` : null,
     `Nome: ${order.name}`,
     "",
-    "Podemos combinar a retirada ou a entrega?",
+    order.delivery ? "Estou aguardando a entrega." : "Podemos combinar a retirada ou a entrega?",
   ]
     .filter((l) => l !== null)
     .join("\n");
@@ -72,6 +87,12 @@ async function OrderContent({ searchParams }: { searchParams: PageProps<"/pedido
               <span className="shrink-0 font-semibold tabular-nums">{formatPrice(i.price * i.quantity)}</span>
             </li>
           ))}
+          {!!order.shipping && (
+            <li className="flex justify-between gap-3 px-4 py-3">
+              <span>Entrega</span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatPrice(order.shipping)}</span>
+            </li>
+          )}
         </ul>
         <p className="flex justify-between border-t border-line px-4 py-3 font-bold">
           <span>Total</span>
@@ -83,9 +104,28 @@ async function OrderContent({ searchParams }: { searchParams: PageProps<"/pedido
         <>
           <ClearCart order={order.number} />
           <div className="space-y-3">
-            <p className="text-center text-sm">
-              <strong>Último passo:</strong> envie a confirmação para a loja e combine a retirada ou a entrega.
-            </p>
+            {order.delivery ? (
+              <>
+                <p className="text-center text-sm">
+                  <strong>{deliveryText[order.delivery.status]}</strong>
+                </p>
+                {order.delivery.trackingUrl && isDeliveryActive(order.delivery.status) && (
+                  <a
+                    href={order.delivery.trackingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`${button} bg-brand-orange hover:bg-brand-orange-strong`}
+                  >
+                    <MapPin className="size-5" aria-hidden />
+                    Acompanhar o entregador
+                  </a>
+                )}
+              </>
+            ) : (
+              <p className="text-center text-sm">
+                <strong>Último passo:</strong> envie a confirmação para a loja e combine a retirada ou a entrega.
+              </p>
+            )}
             <a
               href={whatsappUrl(confirmationMessage(order))}
               target="_blank"
