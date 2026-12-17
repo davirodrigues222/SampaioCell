@@ -3,16 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Layers, Plus, Trash2, X } from "lucide-react";
+import { ExternalLink, ImagePlus, Layers, Plus, Trash2, X } from "lucide-react";
 import { categories } from "@/lib/catalog";
 import { adminActions, useAdminData, type ProductGroupInput } from "@/lib/admin/store";
 import type { AdminProduct } from "@/lib/admin/types";
-import { confirmDialog } from "./dialogs";
+import { alertDialog, confirmDialog } from "./dialogs";
 import { Check, PhotoField, money, parseMoney } from "./products";
 import { useAction } from "./use-action";
 import { AdminLoading, Card, EmptyState, Field, PageTitle, btn, iconBtn, inputClass, textareaClass } from "./ui";
 
-type Row = { key: string; id?: string; variant: string; price: string; cost: string; stock: string; stockWas: number };
+type Row = { key: string; id?: string; variant: string; price: string; cost: string; stock: string; stockWas: number; image?: string; photo?: File | null };
 
 const toRow = (p: AdminProduct): Row => ({
   key: p.id,
@@ -22,7 +22,13 @@ const toRow = (p: AdminProduct): Row => ({
   cost: money(p.cost),
   stock: String(p.stock),
   stockWas: p.stock,
+  image: p.ownImage,
 });
+
+/** "Capinha Silicone iPhone 13" → "iPhone 13": sugestão do modelo para um produto que entra pronto. */
+function guessModel(name: string) {
+  return /\b(iphone|galaxy|samsung|moto|motorola|redmi|poco|xiaomi|realme|infinix)\b.*/i.exec(name)?.[0].replace(/^iphone/i, "iPhone") ?? name;
+}
 
 const byModel = (a: AdminProduct, b: AdminProduct) => (a.variant ?? "").localeCompare(b.variant ?? "", "pt-BR", { numeric: true });
 
@@ -31,10 +37,10 @@ export function ProductGroupForm({ groupId }: { groupId?: string }) {
   const data = useAdminData();
   if (!data) return <AdminLoading />;
   // o formulário guarda o que foi digitado: só monta depois que os dados chegaram
-  return <GroupForm members={groupId ? data.products.filter((p) => p.group?.id === groupId).sort(byModel) : []} />;
+  return <GroupForm products={data.products} members={groupId ? data.products.filter((p) => p.group?.id === groupId).sort(byModel) : []} />;
 }
 
-function GroupForm({ members }: { members: AdminProduct[] }) {
+function GroupForm({ members, products }: { members: AdminProduct[]; products: AdminProduct[] }) {
   const router = useRouter();
   const action = useAction();
   const [first] = useState<AdminProduct | undefined>(members[0]);
@@ -62,8 +68,11 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
     setNames("");
   }
 
+  // produtos sozinhos que podem virar modelo deste
+  const loose = products.filter((p) => !p.group && !rows.some((r) => r.id === p.id)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
   async function removeRow(r: Row) {
-    if (r.id) {
+    if (r.id && members.some((m) => m.id === r.id)) {
       const sure = await confirmDialog({
         title: `Tirar o modelo "${r.variant}"?`,
         message: "Ele sai da loja quando você salvar. As vendas antigas continuam no histórico. Se só acabou, deixe o estoque em 0.",
@@ -96,8 +105,9 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
       if (r.cost.trim() && !cost) return action.setError(`Confira o custo de "${variant}".`);
       models.push({ id: r.id, variant, price, cost, stock: Number(r.stock) || 0, stockWas: r.stockWas });
     }
-    const ok = await action.run(() =>
-      adminActions.saveProductGroup(
+    let failed: string[] = [];
+    const ok = await action.run(async () => {
+      failed = await adminActions.saveProductGroup(
         group,
         {
           name,
@@ -111,9 +121,12 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
         },
         photo.file,
         photo.remove,
-      ),
-    );
-    if (ok) router.push("/admin/produtos");
+        rows.filter((r) => r.photo !== undefined).map((r) => ({ variant: r.variant.trim(), file: r.photo! })),
+      );
+    });
+    if (!ok) return;
+    if (failed.length) await alertDialog(`O produto foi salvo, mas faltou enviar: ${failed.join(", ")}. Abra o produto e tente a foto de novo.`, "Foto não enviada");
+    router.push("/admin/produtos");
   }
 
   async function removeAll() {
@@ -166,9 +179,12 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
             <ul className="divide-y divide-line">
               {rows.map((r) => (
                 <li key={r.key} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 px-4 py-3 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_auto] md:px-5">
-                  <Field label="Modelo" className="col-span-3 sm:col-span-1">
-                    <input value={r.variant} onChange={(e) => setRow(r.key, { variant: e.target.value })} autoComplete="off" className={inputClass} />
-                  </Field>
+                  <div className="col-span-3 flex items-end gap-3 sm:col-span-1">
+                    <ModelPhoto name={r.variant} current={r.image} photo={r.photo} onChange={(file) => setRow(r.key, { photo: file })} />
+                    <Field label="Modelo" className="min-w-0 flex-1">
+                      <input value={r.variant} onChange={(e) => setRow(r.key, { variant: e.target.value })} autoComplete="off" className={inputClass} />
+                    </Field>
+                  </div>
                   <button type="button" onClick={() => removeRow(r)} className={`${iconBtn} text-muted sm:order-last`} aria-label={`Tirar ${r.variant || "modelo"}`}>
                     <X className="size-4" aria-hidden />
                   </button>
@@ -206,6 +222,23 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
               <Plus className="size-4" aria-hidden /> Adicionar
             </button>
           </div>
+          {loose.length > 0 && (
+            <div className="border-t border-line p-4 md:px-5">
+              <Field label="Ou traga um produto que já está cadastrado" hint="Ele vira um modelo deste, com a foto, o preço e o estoque que já tem, e sai da loja como produto separado.">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const p = loose.find((x) => x.id === e.target.value);
+                    if (p) setRows([...rows, { ...toRow(p), variant: guessModel(p.name) }]);
+                  }}
+                  className={inputClass}
+                >
+                  <option value="">Escolha um produto…</option>
+                  {loose.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+            </div>
+          )}
           <div className="border-t border-line p-4 sm:max-w-xs md:px-5">
             <Field label="Avisar quando um modelo chegar a" hint="Alerta de estoque baixo no painel.">
               <input name="minimo" type="number" min={0} inputMode="numeric" defaultValue={first?.minStock ?? 1} className={inputClass} />
@@ -213,8 +246,9 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
           </div>
         </Card>
 
-        <Card title="Foto">
-          <PhotoField current={photo.remove ? undefined : first?.image} onChange={setPhoto} />
+        <Card title="Foto principal">
+          <p className="px-4 pt-4 text-sm text-muted md:px-5">Aparece na loja e nos modelos que não têm foto própria. Sem ela, vale a foto do primeiro modelo.</p>
+          <PhotoField current={photo.remove ? undefined : first?.group?.image} onChange={setPhoto} />
         </Card>
 
         <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>
@@ -231,5 +265,48 @@ function GroupForm({ members }: { members: AdminProduct[] }) {
         </div>
       </form>
     </>
+  );
+}
+
+/** Foto de um modelo: toca no quadrado para escolher ou trocar. `photo` nulo = tirar a que tem. */
+function ModelPhoto({ name, current, photo, onChange }: { name: string; current?: string; photo?: File | null; onChange: (file: File | null | undefined) => void }) {
+  const [preview, setPreview] = useState<string>();
+  const shown = photo ? preview : photo === null ? undefined : current;
+  const label = name || "modelo";
+  return (
+    <div className="relative shrink-0">
+      <label className="pressable flex size-16 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-line bg-surface text-muted hover:border-text/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-orange">
+        {shown ? (
+          // eslint-disable-next-line @next/next/no-img-element -- prévia local (blob:) antes do envio
+          <img src={shown} alt="" className="size-full object-cover" />
+        ) : (
+          <ImagePlus className="size-5" aria-hidden />
+        )}
+        <input
+          type="file"
+          accept="image/*"
+          aria-label={`Foto de ${label}`}
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            if (preview) URL.revokeObjectURL(preview);
+            setPreview(URL.createObjectURL(file));
+            onChange(file);
+          }}
+        />
+      </label>
+      {shown && (
+        <button
+          type="button"
+          onClick={() => onChange(current ? null : undefined)}
+          className="pressable absolute -top-2 -right-2 inline-flex size-7 items-center justify-center rounded-full border border-line bg-card text-muted shadow-soft"
+          aria-label={`Tirar a foto de ${label}`}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }

@@ -23,6 +23,7 @@ type Row = {
   group_id: string | null;
   group_name: string | null;
   group_slug: string | null;
+  group_image_url: string | null;
   variant: string | null;
 };
 
@@ -37,9 +38,10 @@ function toProduct(r: Row): Product {
     description: r.description,
     stock: r.stock,
     featured: r.featured,
-    image: r.image_url ?? undefined,
+    image: r.image_url ?? r.group_image_url ?? undefined,
+    ownImage: r.image_url ?? undefined,
     variant: r.variant ?? undefined,
-    group: r.group_id ? { id: r.group_id, name: r.group_name!, slug: r.group_slug! } : undefined,
+    group: r.group_id ? { id: r.group_id, name: r.group_name!, slug: r.group_slug!, image: r.group_image_url ?? undefined } : undefined,
   };
 }
 
@@ -50,7 +52,7 @@ export async function getProducts(): Promise<Product[]> {
   cacheLife("hours");
   const { data, error } = await supabasePublic()
     .from("products")
-    .select("id, slug, name, category, price, compare_at_price, description, stock, featured, image_url, group_id, group_name, group_slug, variant")
+    .select("id, slug, name, category, price, compare_at_price, description, stock, featured, image_url, group_id, group_name, group_slug, group_image_url, variant")
     .eq("active", true)
     .order("name");
   if (error) throw new Error(`Não foi possível carregar os produtos: ${error.message}`);

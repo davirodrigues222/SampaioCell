@@ -13,6 +13,10 @@ import { getCategory } from "@/lib/catalog";
 import { getProduct, getProducts, getRelatedProducts, PLACEHOLDER_SLUG } from "@/lib/catalog-server";
 import { formatPrice } from "@/lib/format";
 
+// produto cadastrado depois da publicação: a primeira visita espera a página pronta;
+// sem isto ela usava a lista de produtos do build e mostrava "Página não encontrada"
+export const ensureStatic = "navigation";
+
 export async function generateStaticParams() {
   const products = await getProducts();
   // com a loja vazia, o build precisa de ao menos um endereço: a página dele dá 404
@@ -106,7 +110,7 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
 
           <p className="leading-relaxed text-muted">{product.description}</p>
 
-          {siblings && <ModelPicker models={siblings} selected={choosing ? undefined : product.id} />}
+          {siblings && <ModelPicker icon={category?.icon ?? "phone"} models={siblings} selected={choosing ? undefined : product.id} />}
 
           {!choosing && (
             <div id="comprar">

@@ -49,9 +49,10 @@ function toProduct(r: any): AdminProduct {
     minStock: r.min_stock,
     featured: r.featured,
     active: r.active,
-    image: r.image_url ?? undefined,
+    image: r.image_url ?? r.group_image_url ?? undefined,
+    ownImage: r.image_url ?? undefined,
     variant: r.variant ?? undefined,
-    group: r.group_id ? { id: r.group_id, name: r.group_name, slug: r.group_slug } : undefined,
+    group: r.group_id ? { id: r.group_id, name: r.group_name, slug: r.group_slug, image: r.group_image_url ?? undefined } : undefined,
   };
 }
 
@@ -257,7 +258,7 @@ const emit = () => listeners.forEach((l) => l());
 export function errorMessage(e: unknown) {
   // função, coluna ou tabela que ainda não existe no banco = falta rodar a migração
   if (["PGRST202", "PGRST204", "PGRST205"].includes(errorCode(e))) {
-    return "Falta atualizar o banco: rode a migração 0025_produtos_com_modelos.sql no Supabase.";
+    return "Falta atualizar o banco: rode a migração 0026_foto_por_modelo.sql no Supabase.";
   }
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Algo deu errado. Tente de novo.";
@@ -512,16 +513,17 @@ export type ProductGroupInput = {
   removed: string[];
 };
 
-/** Troca ou tira a foto de um produto, ou de todos os modelos de um grupo. */
+/** Troca ou tira a foto de um produto (`id`) ou a foto principal de um produto com modelos (`group_id`). */
 async function savePhoto(column: "id" | "group_id", id: string, old: string | undefined, photo: File | null | undefined, remove: boolean) {
   const sb = supabaseBrowser();
+  const field = column === "id" ? "image_url" : "group_image_url";
   if (photo) {
     const path = `${id}/${Date.now()}.webp`;
     check(await sb.storage.from("produtos").upload(path, await shrinkImage(photo), { contentType: "image/webp" }));
     const url = sb.storage.from("produtos").getPublicUrl(path).data.publicUrl;
-    check(await sb.from("products").update({ image_url: url }).eq(column, id));
+    check(await sb.from("products").update({ [field]: url }).eq(column, id));
   } else if (remove && old) {
-    check(await sb.from("products").update({ image_url: null }).eq(column, id));
+    check(await sb.from("products").update({ [field]: null }).eq(column, id));
   } else return;
   if (old) await removeStoredPhoto(old);
 }
@@ -565,37 +567,57 @@ export const adminActions = {
       );
     }
 
-    await savePhoto("id", id, before?.image, photo, removePhoto);
+    await savePhoto("id", id, before?.ownImage, photo, removePhoto);
     await afterCatalogChange();
     return id;
   },
 
-  /** Cria ou edita um produto com modelos. `group` vem da tela: repetir o clique não cria outro. */
-  async saveProductGroup(group: string, input: ProductGroupInput, photo?: File | null, removePhoto = false) {
+  /**
+   * Cria ou edita um produto com modelos. `group` vem da tela: repetir o clique não cria outro.
+   * Devolve o que ficou sem a foto nova (o resto já está salvo).
+   */
+  async saveProductGroup(
+    group: string,
+    input: ProductGroupInput,
+    photo: File | null,
+    removePhoto: boolean,
+    modelPhotos: { variant: string; file: File | null }[],
+  ): Promise<string[]> {
     const current = data?.products ?? [];
     const before = current.find((p) => p.group?.id === group);
     // os endereços deste produto ficam livres para acompanhar o nome
-    const others = current.filter((p) => p.group?.id !== group);
+    const own = new Set(input.models.map((m) => m.id));
+    const others = current.filter((p) => p.group?.id !== group && !own.has(p.id));
     const slug = uniqueSlug(input.name, others);
     const models = input.models.map((m) => ({ ...m, slug: uniqueSlug(`${input.name} ${m.variant}`, others) }));
     checkUnique(await supabaseBrowser().rpc("save_product_group", { p_group: group, p_data: { ...input, slug, models } }), {
       repeated: "Tem dois modelos com nome igual ou parecido demais. Mude o nome de um deles.",
     });
-    await savePhoto("group_id", group, before?.image, photo, removePhoto);
+    const failed: string[] = [];
+    await savePhoto("group_id", group, before?.group?.image, photo, removePhoto).catch(() => failed.push("foto principal"));
+    if (modelPhotos.length) {
+      const rows = check(await supabaseBrowser().from("products").select("id, variant, image_url").eq("group_id", group));
+      for (const p of modelPhotos) {
+        const row = rows.find((r) => r.variant?.toLowerCase() === p.variant.toLowerCase());
+        if (row) await savePhoto("id", row.id, row.image_url ?? undefined, p.file, !p.file).catch(() => failed.push(p.variant));
+      }
+    }
+    for (const p of current) if (p.ownImage && input.removed.includes(p.id)) await removeStoredPhoto(p.ownImage);
     await afterCatalogChange();
+    return failed;
   },
 
   async deleteProductGroup(group: string) {
-    const before = data?.products.find((p) => p.group?.id === group);
+    const models = (data?.products ?? []).filter((p) => p.group?.id === group);
     check(await supabaseBrowser().from("products").delete().eq("group_id", group));
-    if (before?.image) await removeStoredPhoto(before.image);
+    for (const url of new Set([models[0]?.group?.image, ...models.map((m) => m.ownImage)])) if (url) await removeStoredPhoto(url);
     await afterCatalogChange();
   },
 
   async deleteProduct(id: string) {
     const before = data?.products.find((p) => p.id === id);
     check(await supabaseBrowser().from("products").delete().eq("id", id));
-    if (before?.image) await removeStoredPhoto(before.image);
+    if (before?.ownImage) await removeStoredPhoto(before.ownImage);
     await afterCatalogChange();
   },
 

@@ -34,11 +34,13 @@ export type Product = {
   description: string;
   stock: number;
   featured?: boolean;
-  /** URL da foto. Sem foto, mostramos uma arte com o ícone da categoria. */
+  /** (Modelo sem foto própria mostra a foto principal do produto.) URL da foto. Sem foto, mostramos uma arte com o ícone da categoria. */
   image?: string;
   /** Modelo de um produto com vários (ex.: "iPhone 13"). O `name` já vem completo. */
   variant?: string;
-  group?: { id: string; name: string; slug: string };
+  group?: { id: string; name: string; slug: string; image?: string };
+  /** Foto só deste modelo. */
+  ownImage?: string;
   /** Só no item que junta os modelos: `price` é o menor e `stock` é a soma. */
   models?: Product[];
   priceVaries?: boolean;
@@ -68,7 +70,7 @@ export function groupProducts(products: Product[]): Product[] {
         category: p.category,
         description: p.description,
         featured: p.featured,
-        image: models.find((m) => m.image)?.image,
+        image: p.group.image ?? models.find((m) => m.ownImage)?.ownImage,
         price,
         priceVaries: prices.some((v) => v !== price),
         stock: models.reduce((s, m) => s + m.stock, 0),
