@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/page-header";
 import { ProductBrowser } from "@/components/product-browser";
 import { categories } from "@/lib/catalog";
-import { getProducts } from "@/lib/catalog-server";
+import { getListedProducts } from "@/lib/catalog-server";
 
 export const metadata: Metadata = {
   title: "Loja",
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function StorePage() {
-  const products = await getProducts();
+  const products = await getListedProducts();
   return (
     <>
       <PageHeader

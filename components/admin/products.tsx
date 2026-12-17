@@ -3,12 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExternalLink, ImageOff, ImagePlus, Package, Plus, Trash2 } from "lucide-react";
-import { categories, getCategory } from "@/lib/catalog";
+import { ExternalLink, ImageOff, ImagePlus, Layers, Package, Plus, Trash2 } from "lucide-react";
+import { categories, getCategory, groupProducts } from "@/lib/catalog";
 import { formatPrice } from "@/lib/format";
 import { adminActions, useAdminData } from "@/lib/admin/store";
 import { useAction } from "./use-action";
 import type { AdminProduct } from "@/lib/admin/types";
+import { ProductGroupForm } from "./product-group";
 import { SearchBox } from "./orders";
 import { confirmDialog } from "./dialogs";
 import { AdminLoading, Badge, Card, EmptyState, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
@@ -22,20 +23,28 @@ export function ProductsList() {
   if (!data) return <AdminLoading />;
 
   const q = query.trim().toLowerCase();
-  const list = data.products
-    .filter((p) => !category || p.category === category)
-    .filter((p) => !q || p.name.toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const byId = new Map(data.products.map((p) => [p.id, p]));
+  // produto com modelos: `own` é o primeiro modelo, que abre a tela de todos
+  const all = groupProducts(data.products).map((item) => ({ item, own: byId.get(item.models?.[0].id ?? item.id)! }));
+  const list = all
+    .filter(({ item }) => !category || item.category === category)
+    .filter(({ item }) => !q || [item, ...(item.models ?? [])].some((m) => m.name.toLowerCase().includes(q)))
+    .sort((a, b) => a.item.name.localeCompare(b.item.name, "pt-BR"));
 
   return (
     <>
       <PageTitle
         title="Produtos"
-        description={`${data.products.length} produtos cadastrados · ${data.products.filter((p) => p.active).length} aparecem no site`}
+        description={`${all.length} produtos cadastrados · ${all.filter((p) => p.own.active).length} aparecem no site`}
         actions={
-          <Link href="/admin/produtos/novo" className={btn.primary}>
-            <Plus className="size-4" aria-hidden /> Novo produto
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/produtos/modelos" className={btn.secondary}>
+              <Layers className="size-4" aria-hidden /> Produto com modelos
+            </Link>
+            <Link href="/admin/produtos/novo" className={btn.primary}>
+              <Plus className="size-4" aria-hidden /> Novo produto
+            </Link>
+          </div>
         }
       />
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_16rem]">
@@ -52,9 +61,9 @@ export function ProductsList() {
       <Card>
         {list.length ? (
           <ul className="divide-y divide-line">
-            {list.map((p) => (
+            {list.map(({ item: p, own }) => (
               <li key={p.id}>
-                <Link href={`/admin/produtos/${p.id}`} className={`flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5 ${p.active ? "" : "opacity-60"}`}>
+                <Link href={`/admin/produtos/${own.id}`} className={`flex min-h-18 items-center gap-3 px-4 py-3 hover:bg-text/3 md:px-5 ${own.active ? "" : "opacity-60"}`}>
                   <span className="inline-flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-text/6 text-muted">
                     {p.image ? (
                       // eslint-disable-next-line @next/next/no-img-element -- miniatura pequena, sem otimização
@@ -67,12 +76,16 @@ export function ProductsList() {
                     <p className="truncate font-semibold">{p.name}</p>
                     <p className="truncate text-sm text-muted">
                       {getCategory(p.category)?.name ?? p.category}
-                      {!p.active && " · oculto no site"}
+                      {p.models && ` · ${p.models.length} ${p.models.length === 1 ? "modelo" : "modelos"}`}
+                      {!own.active && " · oculto no site"}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
-                    <span className="font-semibold tabular-nums">{formatPrice(p.price)}</span>
-                    <StockBadge product={p} />
+                    <span className="font-semibold tabular-nums">
+                      {p.priceVaries && <span className="text-xs font-normal text-muted">a partir de </span>}
+                      {formatPrice(p.price)}
+                    </span>
+                    <StockBadge product={{ stock: p.stock, minStock: p.models ? 0 : own.minStock }} />
                   </div>
                 </Link>
               </li>
@@ -97,7 +110,7 @@ export function ProductsList() {
   );
 }
 
-export function StockBadge({ product }: { product: AdminProduct }) {
+export function StockBadge({ product }: { product: Pick<AdminProduct, "stock" | "minStock"> }) {
   if (product.stock === 0) return <Badge tone="danger">Esgotado</Badge>;
   if (product.stock <= product.minStock) return <Badge tone="warning">{product.stock} un.</Badge>;
   return <Badge tone="neutral">{product.stock} un.</Badge>;
@@ -105,11 +118,11 @@ export function StockBadge({ product }: { product: AdminProduct }) {
 
 /* ---------- Formulário (novo / editar) ---------- */
 
-function parseMoney(value: FormDataEntryValue | null) {
+export function parseMoney(value: FormDataEntryValue | null) {
   const n = Number(String(value ?? "").replace(/\./g, "").replace(",", "."));
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined;
 }
-const money = (v?: number) => (v ? v.toFixed(2).replace(".", ",") : "");
+export const money = (v?: number) => (v ? v.toFixed(2).replace(".", ",") : "");
 
 export function ProductForm({ id }: { id?: string }) {
   const data = useAdminData();
@@ -127,6 +140,8 @@ export function ProductForm({ id }: { id?: string }) {
       </>
     );
   }
+
+  if (product?.group) return <ProductGroupForm key={product.group.id} groupId={product.group.id} />;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -168,6 +183,14 @@ export function ProductForm({ id }: { id?: string }) {
       <PageTitle
         title={product ? "Editar produto" : "Novo produto"}
         back={{ href: "/admin/produtos", label: "Produtos" }}
+        description={
+          product ? undefined : (
+            <>
+              Serve para vários aparelhos, como uma capinha?{" "}
+              <Link href="/admin/produtos/modelos" className="font-semibold text-text underline">Cadastre com modelos</Link>.
+            </>
+          )
+        }
         actions={
           product?.active ? (
             <Link href={`/produto/${product.slug}`} target="_blank" className={btn.ghost}>
@@ -258,7 +281,7 @@ export function ProductForm({ id }: { id?: string }) {
 }
 
 /** Escolher/trocar/remover a foto. No celular, abre a câmera ou a galeria. */
-function PhotoField({ current, onChange }: { current?: string; onChange: (v: { file: File | null; remove: boolean }) => void }) {
+export function PhotoField({ current, onChange }: { current?: string; onChange: (v: { file: File | null; remove: boolean }) => void }) {
   const [preview, setPreview] = useState<string | null>(null);
   const shown = preview ?? current;
 
@@ -310,7 +333,7 @@ function PhotoField({ current, onChange }: { current?: string; onChange: (v: { f
   );
 }
 
-function Check({ name, label, defaultChecked }: { name: string; label: string; defaultChecked: boolean }) {
+export function Check({ name, label, defaultChecked }: { name: string; label: string; defaultChecked: boolean }) {
   return (
     <label className="flex min-h-11 items-center gap-3">
       <input type="checkbox" name={name} defaultChecked={defaultChecked} className="size-5 accent-brand-orange" />

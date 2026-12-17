@@ -36,7 +36,47 @@ export type Product = {
   featured?: boolean;
   /** URL da foto. Sem foto, mostramos uma arte com o ícone da categoria. */
   image?: string;
+  /** Modelo de um produto com vários (ex.: "iPhone 13"). O `name` já vem completo. */
+  variant?: string;
+  group?: { id: string; name: string; slug: string };
+  /** Só no item que junta os modelos: `price` é o menor e `stock` é a soma. */
+  models?: Product[];
+  priceVaries?: boolean;
 };
+
+const byModel = (a: Product, b: Product) => (a.variant ?? "").localeCompare(b.variant ?? "", "pt-BR", { numeric: true });
+
+/** Junta os modelos do mesmo produto num item só. */
+export function groupProducts(products: Product[]): Product[] {
+  const groups = new Map<string, Product[]>();
+  for (const p of products) if (p.group) groups.set(p.group.id, [...(groups.get(p.group.id) ?? []), p]);
+  const seen = new Set<string>();
+  return products.flatMap((p) => {
+    if (!p.group) return [p];
+    if (seen.has(p.group.id)) return [];
+    seen.add(p.group.id);
+    const models = groups.get(p.group.id)!.sort(byModel);
+    // modelo esgotado só conta no "a partir de" se todos estiverem esgotados
+    const inStock = models.filter((m) => m.stock > 0);
+    const prices = (inStock.length ? inStock : models).map((m) => m.price);
+    const price = Math.min(...prices);
+    return [
+      {
+        id: p.group.id,
+        slug: p.group.slug,
+        name: p.group.name,
+        category: p.category,
+        description: p.description,
+        featured: p.featured,
+        image: models.find((m) => m.image)?.image,
+        price,
+        priceVaries: prices.some((v) => v !== price),
+        stock: models.reduce((s, m) => s + m.stock, 0),
+        models,
+      },
+    ];
+  });
+}
 
 export const categories: Category[] = [
   { slug: "capinhas", name: "Capinhas", description: "Proteção com estilo para o seu aparelho", icon: "case" },

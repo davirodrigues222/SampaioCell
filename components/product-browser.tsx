@@ -37,7 +37,7 @@ export function ProductBrowser({
   const visible = useMemo(() => {
     const q = normalize(deferredQuery.trim());
     const filtered = q
-      ? products.filter((p) => normalize(`${p.name} ${p.description}`).includes(q))
+      ? products.filter((p) => normalize([p.name, p.description, ...(p.models ?? []).map((m) => m.name)].join(" ")).includes(q))
       : products;
     const sorted = [...filtered];
     if (sort === "menor-preco") sorted.sort((a, b) => a.price - b.price);

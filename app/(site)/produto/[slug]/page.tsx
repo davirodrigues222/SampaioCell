@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { ChevronRight, CreditCard, MapPin, Store, Truck } from "lucide-react";
 import { ProductBuyBox } from "@/components/cart/product-buy-box";
 import { StickyBuyBar } from "@/components/cart/sticky-buy-bar";
+import { ModelPicker } from "@/components/model-picker";
 import { ProductCard } from "@/components/product-card";
 import { ProductVisual } from "@/components/product-visual";
 import { getCategory } from "@/lib/catalog";
@@ -15,24 +16,28 @@ import { formatPrice } from "@/lib/format";
 export async function generateStaticParams() {
   const products = await getProducts();
   // com a loja vazia, o build precisa de ao menos um endereço: a página dele dá 404
-  return products.length ? products.map((p) => ({ slug: p.slug })) : [{ slug: PLACEHOLDER_SLUG }];
+  const slugs = new Set(products.flatMap((p) => (p.group ? [p.group.slug, p.slug] : [p.slug])));
+  return slugs.size ? [...slugs].map((slug) => ({ slug })) : [{ slug: PLACEHOLDER_SLUG }];
 }
 
 export async function generateMetadata(props: PageProps<"/produto/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
-  const product = await getProduct(slug);
-  if (!product) return {};
-  return { title: product.name, description: product.description };
+  const found = await getProduct(slug);
+  if (!found) return {};
+  return { title: found.product.name, description: found.product.description };
 }
 
 async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">["params"] }) {
   const { slug } = await params;
-  const product = await getProduct(slug);
-  if (!product) notFound();
+  const found = await getProduct(slug);
+  if (!found) notFound();
+  const { product, siblings } = found;
+  // produto com modelos, ainda sem escolher qual
+  const choosing = !!product.models;
 
   const category = getCategory(product.category);
   const related = await getRelatedProducts(product);
-  const lowStock = product.stock > 0 && product.stock <= 3;
+  const lowStock = !choosing && product.stock > 0 && product.stock <= 3;
 
   return (
     <>
@@ -82,6 +87,7 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
               {product.name}
             </h1>
             <div className="mt-3 flex flex-wrap items-baseline gap-x-3">
+              {product.priceVaries && <span className="text-sm text-muted">a partir de</span>}
               <p className="font-display text-4xl font-black tabular-nums">{formatPrice(product.price)}</p>
               {product.compareAtPrice && (
                 <p className="text-lg text-muted tabular-nums line-through">{formatPrice(product.compareAtPrice)}</p>
@@ -91,7 +97,7 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
               {product.stock <= 0 ? (
                 <span className="text-red-600 dark:text-red-300">Esgotado no momento</span>
               ) : lowStock ? (
-                <span className="text-accent">Últimas {product.stock} unidades</span>
+                <span className="text-accent">{product.stock === 1 ? "Última unidade" : `Últimas ${product.stock} unidades`}</span>
               ) : (
                 <span className="text-emerald-700 dark:text-emerald-300">Em estoque</span>
               )}
@@ -100,9 +106,13 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
 
           <p className="leading-relaxed text-muted">{product.description}</p>
 
-          <div id="comprar">
-            <ProductBuyBox product={product} />
-          </div>
+          {siblings && <ModelPicker models={siblings} selected={choosing ? undefined : product.id} />}
+
+          {!choosing && (
+            <div id="comprar">
+              <ProductBuyBox key={product.id} product={product} />
+            </div>
+          )}
 
           <ul className="grid gap-3 rounded-2xl border border-line bg-card p-4 text-sm md:p-5">
             <li className="flex gap-3">
@@ -143,7 +153,7 @@ async function ProductContent({ params }: { params: PageProps<"/produto/[slug]">
         </section>
       )}
 
-      <StickyBuyBar product={product} targetId="comprar" />
+      {!choosing && <StickyBuyBar key={product.id} product={product} targetId="comprar" />}
     </>
   );
 }

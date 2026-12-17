@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Minus, Package, Plus, Search, X } from "lucide-react";
-import { categories, getCategory } from "@/lib/catalog";
+import { Check, ChevronDown, Minus, Package, Plus, Search, X } from "lucide-react";
+import { categories, getCategory, groupProducts, type Product } from "@/lib/catalog";
 import { formatPrice } from "@/lib/format";
 import type { AdminProduct } from "@/lib/admin/types";
 import { btn, iconBtn, inputClass } from "./ui";
@@ -39,7 +39,11 @@ export function ProductPicker({
 
   const q = query.trim().toLowerCase();
   const sorted = [...products].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-  const visible = sorted.filter((p) => (!category || p.category === category) && (!q || p.name.toLowerCase().includes(q)));
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const matches = (p: { name: string }) => !q || p.name.toLowerCase().includes(q);
+  const visible = groupProducts(products)
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+    .filter((p) => (!category || p.category === category) && (matches(p) || !!p.models?.some(matches)));
   const usedCategories = categories.filter((c) => products.some((p) => p.category === c.slug));
 
   const setQty = (p: AdminProduct, qty: number) =>
@@ -53,6 +57,40 @@ export function ProductPicker({
   const lines: PickedLine[] = sorted.filter((p) => picked.has(p.id)).map((p) => ({ product: p, quantity: picked.get(p.id)! }));
   const units = lines.reduce((s, l) => s + l.quantity, 0);
   const total = lines.reduce((s, l) => s + l.product.price * l.quantity, 0);
+
+  const row = (p: AdminProduct) => {
+    const qty = picked.get(p.id) ?? 0;
+    const soldOut = p.stock === 0;
+    return (
+      <li key={p.id} className={`flex items-center gap-3 px-4 py-2.5 ${qty ? "bg-brand-orange/8" : ""} ${soldOut ? "opacity-55" : ""}`}>
+        <Thumb image={p.image} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium leading-snug">{p.variant ?? p.name}</span>
+          <span className="block text-xs text-muted">
+            {getCategory(p.category)?.name ?? p.category} · <span className="tabular-nums">{formatPrice(p.price)}</span>
+          </span>
+          <span className={`block text-xs tabular-nums ${soldOut ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
+            {soldOut ? "Esgotado" : `${p.stock} em estoque`}
+          </span>
+        </span>
+        {qty ? (
+          <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-card">
+            <button type="button" onClick={() => setQty(p, qty - 1)} className={`${iconBtn} size-10`} aria-label={`Diminuir ${p.name}`}>
+              <Minus className="size-4" aria-hidden />
+            </button>
+            <span className="w-7 text-center font-semibold tabular-nums" aria-live="polite">{qty}</span>
+            <button type="button" onClick={() => setQty(p, qty + 1)} disabled={qty >= p.stock} className={`${iconBtn} size-10`} aria-label={`Aumentar ${p.name}`}>
+              <Plus className="size-4" aria-hidden />
+            </button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => setQty(p, 1)} disabled={soldOut} className={`${btn.secondary} shrink-0 px-4`} aria-label={`Adicionar ${p.name}`}>
+            <Plus className="size-4" aria-hidden /> Adicionar
+          </button>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-[60] flex items-stretch justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="escolher-produtos">
@@ -93,46 +131,20 @@ export function ProductPicker({
         {/* lista completa */}
         <ul className="flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
           {visible.length ? (
-            visible.map((p) => {
-              const qty = picked.get(p.id) ?? 0;
-              const soldOut = p.stock === 0;
-              return (
-                <li key={p.id} className={`flex items-center gap-3 px-4 py-2.5 ${qty ? "bg-brand-orange/8" : ""} ${soldOut ? "opacity-55" : ""}`}>
-                  <span className="inline-flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-text/6 text-muted">
-                    {p.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- miniatura
-                      <img src={p.image} alt="" className="size-full object-cover" loading="lazy" />
-                    ) : (
-                      <Package className="size-6" aria-hidden />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium leading-snug">{p.name}</span>
-                    <span className="block text-xs text-muted">
-                      {getCategory(p.category)?.name ?? p.category} · <span className="tabular-nums">{formatPrice(p.price)}</span>
-                    </span>
-                    <span className={`block text-xs tabular-nums ${soldOut ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
-                      {soldOut ? "Esgotado" : `${p.stock} em estoque`}
-                    </span>
-                  </span>
-                  {qty ? (
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-card">
-                      <button type="button" onClick={() => setQty(p, qty - 1)} className={`${iconBtn} size-10`} aria-label={`Diminuir ${p.name}`}>
-                        <Minus className="size-4" aria-hidden />
-                      </button>
-                      <span className="w-7 text-center font-semibold tabular-nums" aria-live="polite">{qty}</span>
-                      <button type="button" onClick={() => setQty(p, qty + 1)} disabled={qty >= p.stock} className={`${iconBtn} size-10`} aria-label={`Aumentar ${p.name}`}>
-                        <Plus className="size-4" aria-hidden />
-                      </button>
-                    </span>
-                  ) : (
-                    <button type="button" onClick={() => setQty(p, 1)} disabled={soldOut} className={`${btn.secondary} shrink-0 px-4`} aria-label={`Adicionar ${p.name}`}>
-                      <Plus className="size-4" aria-hidden /> Adicionar
-                    </button>
-                  )}
-                </li>
-              );
-            })
+            visible.map((item) =>
+              item.models ? (
+                <GroupRow
+                  key={item.id}
+                  item={item}
+                  picked={item.models.reduce((s, m) => s + (picked.get(m.id) ?? 0), 0)}
+                  searching={!!q}
+                >
+                  {item.models.filter((m) => matches(item) || matches(m)).map((m) => row(byId.get(m.id)!))}
+                </GroupRow>
+              ) : (
+                row(byId.get(item.id)!)
+              ),
+            )
           ) : (
             <li className="px-4 py-10 text-center text-sm text-muted">
               {products.length ? "Nenhum produto com esse nome nesta categoria." : "Nenhum produto cadastrado ainda. Cadastre em Produtos."}
@@ -152,5 +164,48 @@ export function ProductPicker({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Produto com modelos: toca para abrir e escolher qual foi vendido. A busca já abre. */
+function GroupRow({ item, picked, searching, children }: { item: Product; picked: number; searching: boolean; children: React.ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  const open = opened || searching;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpened(!opened)}
+        className={`flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-text/3 ${picked ? "bg-brand-orange/8" : ""}`}
+      >
+        <Thumb image={item.image} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium leading-snug">{item.name}</span>
+          <span className="block text-xs text-muted tabular-nums">
+            {item.models?.length} {item.models?.length === 1 ? "modelo" : "modelos"} · {item.priceVaries && "a partir de "}
+            {formatPrice(item.price)}
+          </span>
+          <span className={`block text-xs tabular-nums ${picked ? "font-semibold text-accent" : "text-muted"}`}>
+            {picked ? `${picked} na venda` : item.stock ? "Toque para escolher o modelo" : "Esgotado"}
+          </span>
+        </span>
+        <ChevronDown className={`size-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && <ul className="divide-y divide-line border-t border-line bg-text/3 pl-4">{children}</ul>}
+    </li>
+  );
+}
+
+function Thumb({ image }: { image?: string }) {
+  return (
+    <span className="inline-flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-text/6 text-muted">
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- miniatura
+        <img src={image} alt="" className="size-full object-cover" loading="lazy" />
+      ) : (
+        <Package className="size-6" aria-hidden />
+      )}
+    </span>
   );
 }

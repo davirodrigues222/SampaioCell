@@ -37,6 +37,7 @@ export function ProductCard({ product }: { product: Product }) {
           </h3>
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
+          {product.priceVaries && <span className="text-xs text-muted">a partir de</span>}
           <span className="text-lg font-bold tabular-nums">{formatPrice(product.price)}</span>
           {product.compareAtPrice && (
             <span className="text-xs text-muted tabular-nums line-through sm:text-sm">
@@ -45,7 +46,16 @@ export function ProductCard({ product }: { product: Product }) {
           )}
         </div>
         <div className="relative z-10">
-          <AddToCartButton product={product} />
+          {product.models ? (
+            <Link
+              href={`/produto/${product.slug}`}
+              className="pressable inline-flex min-h-11 w-full items-center justify-center rounded-full border border-line bg-card px-3 text-sm font-semibold hover:bg-text/5 active:bg-text/10"
+            >
+              {product.stock > 0 ? "Escolher modelo" : "Esgotado"}
+            </Link>
+          ) : (
+            <AddToCartButton product={product} />
+          )}
         </div>
       </div>
     </article>
