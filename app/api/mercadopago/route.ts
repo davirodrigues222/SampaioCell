@@ -19,8 +19,10 @@ export async function POST(request: NextRequest) {
 
   try {
     // pagou ou devolveu → o estoque mudou, a loja precisa mostrar
-    if (await syncPayment(id)) revalidateTag(CATALOG_TAG, { expire: 0 });
-    return new Response(null, { status: 200 });
+    const { changed, feeSaved } = await syncPayment(id);
+    if (changed) revalidateTag(CATALOG_TAG, { expire: 0 });
+    // sem a taxa, pede para o Mercado Pago avisar de novo mais tarde (repetir não duplica nada)
+    return new Response(null, { status: feeSaved ? 200 : 500 });
   } catch (e) {
     console.error("Aviso do Mercado Pago:", e);
     return new Response(null, { status: 500 }); // o Mercado Pago tenta de novo mais tarde

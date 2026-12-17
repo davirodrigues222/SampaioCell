@@ -145,7 +145,7 @@ async function applyOrder(o: MpOrder): Promise<boolean> {
       p_token: token,
       p_payment_id: o.id,
       p_amount: total,
-      p_fee: 0, // esta API não informa a taxa descontada
+      p_fee: 0, // a taxa entra logo depois, em saveFee
       p_label: paymentLabel(o),
     });
   } else {
@@ -155,12 +155,40 @@ async function applyOrder(o: MpOrder): Promise<boolean> {
   return true;
 }
 
-/** Busca a cobrança no Mercado Pago e grava a situação dela. */
-export async function syncPayment(mpOrderId: string): Promise<boolean> {
+/**
+ * Grava a taxa que o Mercado Pago descontou (a API de Orders não informa; a de pagamentos, sim).
+ * Estorno devolve a taxa. Falha aqui não desfaz o pagamento: diz `false` para tentar de novo depois.
+ */
+async function saveFee(o: MpOrder): Promise<boolean> {
+  const token = o.external_reference ?? "";
+  if (!UUID.test(token) || !["processed", "refunded", "charged_back"].includes(o.status)) return true;
+  try {
+    const res = await mercadoPago(`/v1/payments/search?external_reference=${token}`);
+    if (!res.ok) throw new Error(`Mercado Pago não respondeu (${res.status})`);
+    type Charge = { type?: string; accounts?: { from?: string }; amounts?: { original?: number; refunded?: number } };
+    const { results = [] } = (await res.json()) as { results?: { status: string; charges_details?: Charge[] }[] };
+    const paid = results.find((p) => ["approved", "refunded", "charged_back"].includes(p.status));
+    if (!paid) return false; // acabou de pagar: a busca ainda não mostra
+    const fee = (paid.charges_details ?? [])
+      .filter((c) => c.type === "fee" && c.accounts?.from === "collector")
+      .reduce((sum, c) => sum + Number(c.amounts?.original ?? 0) - Number(c.amounts?.refunded ?? 0), 0);
+    const { error } = await supabaseAdmin().rpc("set_online_payment_fee", { p_token: token, p_payment_id: o.id, p_fee: Math.max(0, Math.round(fee * 100) / 100) });
+    if (error) throw new Error(error.message);
+    return true;
+  } catch (e) {
+    console.error(`Taxa da cobrança ${o.id}:`, e);
+    return false;
+  }
+}
+
+/** Busca a cobrança no Mercado Pago e grava a situação dela. `feeSaved`: a taxa também foi gravada. */
+export async function syncPayment(mpOrderId: string): Promise<{ changed: boolean; feeSaved: boolean }> {
   const res = await mercadoPago(`/v1/orders/${encodeURIComponent(mpOrderId)}`);
-  if (res.status === 404) return false; // aviso de teste ou número inventado
+  if (res.status === 404) return { changed: false, feeSaved: true }; // aviso de teste ou número inventado
   if (!res.ok) throw new Error(`Mercado Pago não respondeu (${res.status})`);
-  return applyOrder((await res.json()) as MpOrder);
+  const order = (await res.json()) as MpOrder;
+  const changed = await applyOrder(order);
+  return { changed, feeSaved: await saveFee(order) };
 }
 
 /* ---------- Página de confirmação ---------- */
