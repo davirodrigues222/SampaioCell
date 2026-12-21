@@ -162,6 +162,14 @@ export function PointChargeDialog({
   useEffect(() => {
     onPaidRef.current = onPaid;
   }, [onPaid]);
+  /** A janela ainda está aberta? (o registro do pagamento termina depois que o acompanhamento para) */
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
 
   // manda a cobrança para a maquininha (de novo a cada "Tentar de novo")
   useEffect(() => {
@@ -195,12 +203,13 @@ export function PointChargeDialog({
       if (r.status === "processed" && r.paymentId) {
         if (paidRef.current) return;
         paidRef.current = true;
+        // "saving" encerra este acompanhamento (alive vira false): daqui em diante vale openRef
         setPhase({ step: "saving", label: r.label });
         try {
           await onPaidRef.current({ account, paymentId: r.paymentId, label: r.label });
-          if (alive) setPhase({ step: "done" });
+          if (openRef.current) setPhase({ step: "done" });
         } catch (e) {
-          if (alive)
+          if (openRef.current)
             setPhase({
               step: "failed",
               message: `O pagamento foi APROVADO, mas a venda não foi registrada: ${e instanceof Error ? e.message : "erro"}. Não cobre de novo: lance a venda sem cobrar e confira na tela de conferência.`,
@@ -239,6 +248,15 @@ export function PointChargeDialog({
     setPhase({ step: "starting" });
     setRequestKey(newKey());
   };
+
+  // pago e ainda não registrado: recarregar ou fechar a página perde o aviso de que o cliente já pagou
+  const paidNotSaved = phase.step === "saving" || (phase.step === "failed" && !!phase.paid);
+  useEffect(() => {
+    if (!paidNotSaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [paidNotSaved]);
 
   const closable = (phase.step === "failed" && !phase.paid) || phase.step === "starting";
 
