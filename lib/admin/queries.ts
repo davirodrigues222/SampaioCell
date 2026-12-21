@@ -57,6 +57,8 @@ export type ServiceOrderSummary = {
   problem: string;
   price: number | null;
   createdAt: string;
+  /** Data de abertura escolhida ("2026-12-16"); vazia em OS antiga. */
+  openedOn?: string | null;
   dueDate: string | null;
   deliveredAt: string | null;
   /** Previsão vencida e conserto ainda em andamento. */
@@ -92,8 +94,19 @@ export type ServiceDashboardData = {
   attention: ServiceOrderSummary[];
 };
 
+/** O resumo do banco só traz o dia do cadastro: completa com a data de abertura escolhida na OS. */
+async function withOpenedOn(items: ServiceOrderSummary[]): Promise<ServiceOrderSummary[]> {
+  const ids = items.map((s) => s.id);
+  // em partes, para o endereço da consulta não ficar longo demais
+  const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
+  const rows = await Promise.all(chunks.map(async (c) => check(await supabaseBrowser().from("service_orders").select("id, opened_on").in("id", c))));
+  const days = new Map(rows.flat().map((r) => [r.id as string, r.opened_on as string | null]));
+  return items.map((s) => ({ ...s, openedOn: days.get(s.id) }));
+}
+
 export async function fetchServiceDashboard() {
-  return check(await supabaseBrowser().rpc("service_dashboard")) as ServiceDashboardData;
+  const d = check(await supabaseBrowser().rpc("service_dashboard")) as ServiceDashboardData;
+  return { ...d, attention: await withOpenedOn(d.attention) };
 }
 
 export type ServiceListFilter = "abertas" | "atrasadas" | "todas" | ServiceStatus;
@@ -130,7 +143,7 @@ export function periodRange(period: string): { from: string; to: string } | unde
 
 export async function fetchServiceList(q: ServiceListQuery) {
   const range = periodRange(q.period);
-  return check(
+  const result = check(
     await supabaseBrowser().rpc("service_order_list", {
       p_status: q.status,
       p_search: q.search || null,
@@ -142,6 +155,14 @@ export async function fetchServiceList(q: ServiceListQuery) {
       p_limit: q.limit,
     }),
   ) as ServiceListResult;
+  return { ...result, items: await withOpenedOn(result.items) };
+}
+
+/** Quantas OS existem, sem nenhum filtro. */
+export async function fetchServiceCount() {
+  const { count, error } = await supabaseBrowser().from("service_orders").select("id", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
 }
 
 /* ---------- Garantias ---------- */

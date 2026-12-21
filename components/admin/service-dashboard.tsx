@@ -80,7 +80,7 @@ export function ServiceDashboard() {
             className="mt-4"
             action={
               <Link
-                href="/admin/os"
+                href="/admin/os?status=abertas"
                 className="pressable -mr-2 inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full px-2 text-sm font-semibold whitespace-nowrap text-accent-2 hover:underline"
               >
                 Ver tudo <ChevronRight className="size-4" aria-hidden />

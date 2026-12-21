@@ -19,7 +19,7 @@ const terms = [
 ];
 
 /** Abre a impressão do navegador só com o comprovante (dá para salvar em PDF). */
-export function PrintReceipt({ so, className = btn.secondary }: { so: ServiceOrder; className?: string }) {
+export function PrintReceipt({ so, className = btn.secondary, children }: { so: ServiceOrder; className?: string; children?: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   // saiu da tela: tira o comprovante da página, para não sair na impressão de outra OS
   useEffect(() => () => setMounted(false), []);
@@ -34,7 +34,11 @@ export function PrintReceipt({ so, className = btn.secondary }: { so: ServiceOrd
         }}
         className={className}
       >
-        <Printer className="size-4" aria-hidden /> Imprimir comprovante / PDF
+        {children ?? (
+          <>
+            <Printer className="size-4" aria-hidden /> Imprimir comprovante / PDF
+          </>
+        )}
       </button>
       {mounted && createPortal(<Receipt so={so} />, document.body)}
     </>

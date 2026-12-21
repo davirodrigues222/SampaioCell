@@ -31,6 +31,7 @@ import type { AdminData, AdminUser, Approval, CheckValue, PartLine, PartType, Se
 import { Combobox } from "./combobox";
 import { PartsPicker } from "./parts-picker";
 import { PaymentLines } from "./payment-lines";
+import { serviceListReturn } from "./service-order-list";
 import { PhotoPicker, type PickedPhoto } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
 import { AdminLoading, Card, ChoiceGroup, EmptyState, Field, LoadFailed, PageTitle, btn, inputClass, textareaClass } from "./ui";
@@ -193,7 +194,7 @@ function EditServiceOrderSession({ id }: { id: string }) {
 export function ServiceOrderNotFound({ error }: { error?: string }) {
   return (
     <>
-      <PageTitle title="OS não encontrada" back={{ href: "/admin/os", label: "Ordens de serviço" }} />
+      <PageTitle title="OS não encontrada" back={{ href: serviceListReturn, label: "Ordens de serviço" }} />
       <Card>
         {error ? (
           <EmptyState icon={Wrench} title="Não deu para abrir a OS" text={error} />

@@ -110,6 +110,9 @@ const menus: Record<FinanceArea, { label: string; subtitle: string; groups: NavG
 
 const homes = Object.values(areaHome);
 
+/** No celular, a tela de uma OS tem a própria barra no topo (voltar, número e ações). */
+const hasOwnTopBar = (pathname: string) => /^\/admin\/os\/[0-9a-f-]{36}$/i.test(pathname);
+
 /** Item do menu da tela aberta: o endereço mais específico que combina. */
 function activeHref(pathname: string, items: NavItem[]) {
   return items
@@ -175,7 +178,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Barra do topo (celular e tablet) */}
-        <header className="sticky top-0 z-30 border-b border-line bg-ink/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
+        <header className={`sticky top-0 z-30 border-b border-line bg-ink/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden ${hasOwnTopBar(pathname) ? "hidden" : ""}`}>
           <div className="flex h-14 items-center justify-between gap-2 px-[max(0.75rem,env(safe-area-inset-left))]">
             <Brand area={area} compact />
             <MobileDrawer area={area} pathname={pathname} badges={badges} />

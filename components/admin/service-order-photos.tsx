@@ -83,8 +83,8 @@ export function PhotoPicker({ photos, onChange }: { photos: PickedPhoto[]; onCha
   );
 }
 
-/** Tela da OS: mostra, envia e apaga as fotos guardadas. */
-export function PhotoGallery({ serviceOrderId }: { serviceOrderId: string }) {
+/** Fotos guardadas da OS: a lista serve para a miniatura do resumo e para a galeria. */
+export function useServicePhotos(serviceOrderId: string) {
   const [photos, setPhotos] = useState<ServicePhoto[] | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -124,6 +124,11 @@ export function PhotoGallery({ serviceOrderId }: { serviceOrderId: string }) {
     if (await runOrAlert(() => deleteServicePhoto(path))) await load();
   };
 
+  return { photos, status, error, add, remove };
+}
+
+/** Tela da OS: mostra, envia e apaga as fotos guardadas. */
+export function PhotoGallery({ photos, status, error, add, remove }: ReturnType<typeof useServicePhotos>) {
   return (
     <div className="space-y-3 p-4 md:p-5">
       {photos?.length ? (

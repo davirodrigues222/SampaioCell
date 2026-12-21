@@ -81,6 +81,25 @@ export const serviceFlow: ServiceStatus[] = [
   "entregue",
 ];
 
+/** Etapas da barra de progresso: cada uma junta um ou mais status. */
+export const serviceSteps: { label: string; statuses: ServiceStatus[] }[] = [
+  { label: "Recebido", statuses: ["recebido"] },
+  { label: "Orçamento", statuses: ["em-analise", "aguardando-aprovacao"] },
+  { label: "Reparo", statuses: ["aguardando-peca", "em-reparo"] },
+  { label: "Pronto", statuses: ["pronto"] },
+  { label: "Entregue", statuses: ["entregue"] },
+];
+
+/** Texto do botão que leva a OS para cada status. */
+export const serviceNextLabel: Partial<Record<ServiceStatus, string>> = {
+  "em-analise": "Iniciar análise",
+  "aguardando-aprovacao": "Aguardar aprovação",
+  "aguardando-peca": "Aguardar peça",
+  "em-reparo": "Iniciar reparo",
+  pronto: "Marcar como pronto",
+  entregue: "Entregar ao cliente",
+};
+
 export const openServiceStatuses: ServiceStatus[] = ["recebido", "em-analise", "aguardando-aprovacao", "aguardando-peca", "em-reparo", "pronto"];
 
 /** Status que encerram a OS (a senha do aparelho é apagada). */

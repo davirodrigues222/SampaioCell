@@ -1,525 +1,386 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Pencil, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, CirclePlus, EllipsisVertical, MessageCircle, Pencil, Printer, RefreshCw, RotateCcw, UserRound, Wrench, X, type LucideIcon } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import { warrantyEnd, warrantyLabel } from "@/lib/warranty";
-import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
-import { customerWhatsapp, formatDate, formatDateTime, formatDay } from "@/lib/admin/format";
-import {
-  approvalLabel,
-  checkValue,
-  checklistItems,
-  closedServiceStatuses,
-  partType,
-  publicStatusText,
-  serviceFlow,
-  serviceStatus,
-} from "@/lib/admin/labels";
-import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
-import { fetchOrderStock, fetchReturns, useRemote, type OrderStock } from "@/lib/admin/queries";
-import { adminActions, useServiceOrder } from "@/lib/admin/store";
-import type { AdminData, CardMatch, ServiceOrder, ServiceReturn, ServiceStatus } from "@/lib/admin/types";
-import { useAction } from "./use-action";
-import { CardCheck, serviceRows } from "./card-check";
+import { customerWhatsapp } from "@/lib/admin/format";
+import { closedServiceStatuses, serviceFlow, serviceNextLabel, serviceStatus } from "@/lib/admin/labels";
+import { fetchOrderStock, fetchReturns, useRemote } from "@/lib/admin/queries";
+import { useServiceOrder } from "@/lib/admin/store";
+import type { AdminData, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
 import { RefundRow } from "./part-refunds";
-import { PartsClosingFields, closingToSave, emptyClosing, type ClosingState } from "./parts-picker";
-import { PaymentLines } from "./payment-lines";
-import { PointChargeDialog, canRegisterWithoutCharge, chargesOnTerminal, useTerminals } from "./point-charge";
-import { Row, ServiceOrderNotFound } from "./service-order-form";
-import { PhotoGallery } from "./service-order-photos";
+import {
+  ChecklistCard,
+  ChecklistSummary,
+  CustomerCard,
+  DatesCard,
+  DeviceCard,
+  NotesEditor,
+  ProblemCard,
+  TimelineCard,
+  ValuesCard,
+  checklistDefects,
+  isErased,
+} from "./service-order-cards";
+import { ServiceOrderNotFound } from "./service-order-form";
+import { serviceListReturn } from "./service-order-list";
+import { PhotoGallery, useServicePhotos } from "./service-order-photos";
 import { PrintReceipt } from "./service-order-receipt";
-import { ReturnsCard, returnsCost } from "./service-warranties";
-import { confirmDialog } from "./dialogs";
-import { AdminLoading, Badge, Card, Field, PageTitle, btn, inputClass, textareaClass } from "./ui";
+import { StatusDialog, StatusProgress } from "./service-order-status";
+import { ReturnsCard } from "./service-warranties";
+import { AdminLoading, Badge, Card, btn, iconBtn } from "./ui";
 
-/* ---------- Detalhe ---------- */
+/** Tela larga: valor, cliente e prazos vão para a coluna da direita (mesmo limite do `lg:`). */
+const wideQuery = "(width >= 64rem)";
+function watchWidth(notify: () => void) {
+  const mq = window.matchMedia(wideQuery);
+  mq.addEventListener("change", notify);
+  return () => mq.removeEventListener("change", notify);
+}
+const useIsWide = () => useSyncExternalStore(watchWidth, () => window.matchMedia(wideQuery).matches, () => false);
 
 export function ServiceOrderDetail({ id }: { id: string }) {
   const { data, so, loading, error } = useServiceOrder(id);
-  const returns = useRemote(id, () => fetchReturns(id));
-  const stock = useRemote(id, () => fetchOrderStock(id));
   if (!data || loading) return <AdminLoading />;
   if (!so) return <ServiceOrderNotFound error={error} />;
+  return <DetailView key={so.id} so={so} data={data} />;
+}
+
+type Tab = "resumo" | "checklist" | "historico";
+
+function whatsappMessage(so: ServiceOrder) {
+  const first = so.customer.name.split(" ")[0];
+  if (so.status === "pronto") return `Olá, ${first}! Aqui é da Sampaio Cell. Seu ${so.device.brand} ${so.device.model} (OS nº ${so.number}) está pronto para retirada.`;
+  if (so.status === "aguardando-aprovacao") {
+    return `Olá, ${first}! Aqui é da Sampaio Cell. O orçamento do seu ${so.device.model} (OS nº ${so.number}) ficou em ${so.price ? formatPrice(so.price) : "—"}. Podemos fazer o serviço?`;
+  }
+  return `Olá, ${first}! Aqui é da Sampaio Cell, sobre a OS nº ${so.number} (${so.device.model}).`;
+}
+
+function DetailView({ so, data }: { so: ServiceOrder; data: AdminData }) {
+  const wide = useIsWide();
+  const returns = useRemote(so.id, () => fetchReturns(so.id));
+  const stock = useRemote(so.id, () => fetchOrderStock(so.id));
+  const photos = useServicePhotos(so.id);
+  const [tab, setTab] = useState<Tab>("resumo");
+  /** Aba aberta por um atalho: a tela vai até a parte pedida depois que ela aparece. */
+  const [jump, setJump] = useState<{ to: "abas" | "retornos" } | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const returnsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (jump) (jump.to === "abas" ? tabsRef : returnsRef).current?.scrollIntoView({ block: "start" });
+  }, [jump]);
+
+  /** Janela de status: o status escolhido nela e o da OS quando ela abriu. */
+  const [changing, setChanging] = useState<{ to: ServiceStatus; from: ServiceStatus } | null>(null);
+  // o status mudou: a janela já cumpriu o papel
+  if (changing && changing.from !== so.status) setChanging(null);
+  const changeTo = (to: ServiceStatus) => setChanging({ to, from: so.status });
 
   const st = serviceStatus[so.status];
   const idx = serviceFlow.indexOf(so.status);
   const next = idx >= 0 && idx < serviceFlow.length - 1 ? serviceFlow[idx + 1] : undefined;
-  const first = so.customer.name.split(" ")[0];
-  // dados pessoais apagados (LGPD): o banco também não deixa editar
-  const erased = !so.customer.phone && so.customer.name === "Dados apagados";
+  const erased = isErased(so);
+  const defects = checklistDefects(so).length;
+  const message = whatsappMessage(so);
   const technician = data.staff.find((s) => s.id === so.technicianId)?.name;
 
-  const waMessage =
-    so.status === "pronto"
-      ? `Olá, ${first}! Aqui é da Sampaio Cell. Seu ${so.device.brand} ${so.device.model} (OS nº ${so.number}) está pronto para retirada.`
-      : so.status === "aguardando-aprovacao"
-        ? `Olá, ${first}! Aqui é da Sampaio Cell. O orçamento do seu ${so.device.model} (OS nº ${so.number}) ficou em ${so.price ? formatPrice(so.price) : "—"}. Podemos fazer o serviço?`
-        : `Olá, ${first}! Aqui é da Sampaio Cell, sobre a OS nº ${so.number} (${so.device.model}).`;
+  const openChecklist = () => {
+    setTab("checklist");
+    setJump({ to: "abas" });
+  };
+  const openReturns = () => {
+    setTab("resumo");
+    setJump({ to: "retornos" });
+  };
+
+  const menu: MenuItem[] = [{ label: "Mudar status", icon: RefreshCw, onClick: () => changeTo(next ?? so.status) }];
+  if (so.status === "entregue" || returns.value?.length) menu.push({ label: "Retornos em garantia", icon: RotateCcw, onClick: openReturns });
+  if (so.customer.id && !erased) menu.push({ label: "Nova OS para este cliente", icon: CirclePlus, href: `/admin/os/nova?cliente=${so.customer.id}` });
+  if (!closedServiceStatuses.includes(so.status)) {
+    menu.push(
+      { label: "Encerrar sem conserto", icon: Wrench, onClick: () => changeTo("sem-conserto") },
+      { label: "Cancelar OS", icon: X, danger: true, onClick: () => changeTo("cancelado") },
+    );
+  }
+
+  const quick = wide
+    ? btn.secondary
+    : "pressable flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-card px-1 text-xs font-semibold shadow-soft hover:bg-text/5 active:bg-text/10";
+  const quickIcon = wide ? "size-4" : "size-5";
+  const green = "border-emerald-500/30! bg-emerald-500/10! text-emerald-800! hover:bg-emerald-500/20! dark:text-emerald-300!";
+  const quickActions = (
+    <>
+      {so.customer.phone && (
+        <a href={customerWhatsapp(so.customer.phone, message)} target="_blank" rel="noopener noreferrer" className={`${quick} ${green}`}>
+          <MessageCircle className={quickIcon} aria-hidden /> WhatsApp
+        </a>
+      )}
+      <PrintReceipt so={so} className={quick}>
+        <Printer className={quickIcon} aria-hidden /> PDF
+      </PrintReceipt>
+      {!erased && (
+        <Link href={`/admin/os/${so.id}/editar`} className={quick}>
+          <Pencil className={quickIcon} aria-hidden /> Editar
+        </Link>
+      )}
+      {so.customer.id && (
+        <Link href={`/admin/assistencia/clientes/${so.customer.id}`} className={quick}>
+          <UserRound className={quickIcon} aria-hidden /> Cliente
+        </Link>
+      )}
+    </>
+  );
+
+  const nextButton = next && (
+    <button type="button" onClick={() => changeTo(next)} aria-haspopup="dialog" className={`${btn.primary} max-lg:min-h-12! max-lg:w-full`}>
+      <ArrowRight className="size-4" aria-hidden /> {serviceNextLabel[next]}
+    </button>
+  );
+
+  const values = <ValuesCard so={so} data={data} returns={returns.value ?? []} stock={stock.value} />;
+  const customer = <CustomerCard so={so} message={message} />;
+  const dates = <DatesCard so={so} />;
 
   return (
     <>
-      <PageTitle
-        title={`OS #${so.number}`}
-        back={{ href: "/admin/os", label: "Ordens de serviço" }}
-        description={
-          <>
-            Aberta em {so.openedOn ? formatDay(so.openedOn) : formatDateTime(so.createdAt)}
-            {so.dueDate && ` · previsão ${formatDay(so.dueDate)}`}
-          </>
-        }
-        actions={<Badge tone={st.tone}>{st.label}</Badge>}
-      />
+      {/* Celular: no lugar da barra do painel (admin-shell.tsx) */}
+      {!wide && (
+        <div className="sticky top-0 z-30 -mx-4 -mt-5 border-b border-line bg-ink/95 pt-[env(safe-area-inset-top)] backdrop-blur md:-mx-6 md:-mt-8">
+          <div className="flex h-14 items-center justify-between gap-2 px-1.5">
+            <Link href={serviceListReturn} className={iconBtn} aria-label="Voltar para as ordens de serviço">
+              <ArrowLeft className="size-5" aria-hidden />
+            </Link>
+            <span className="font-mono text-sm font-bold">OS #{so.number}</span>
+            <ActionsMenu items={menu} />
+          </div>
+        </div>
+      )}
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        {!erased && (
-          <Link href={`/admin/os/${so.id}/editar`} className={btn.secondary}>
-            <Pencil className="size-4" aria-hidden /> Editar OS
+      <header className="max-lg:pt-4">
+        {wide && (
+          <Link href={serviceListReturn} className="pressable -ml-2 mb-2 inline-flex min-h-11 items-center rounded-full px-2 text-sm font-semibold text-muted hover:text-text">
+            ← Ordens de serviço
           </Link>
         )}
-        <PrintReceipt so={so} />
-      </div>
-
-      <StatusChanger key={`${so.id}-${so.status}`} so={so} next={next} data={data} stock={stock.value} />
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_20rem] [&>*]:min-w-0">
-        <div className="space-y-4">
-          <Card title="Aparelho e defeito">
-            <dl className="grid gap-4 p-4 text-sm sm:grid-cols-2 md:p-5">
-              <Info label="Aparelho" value={`${so.device.type === "tablet" ? "Tablet" : "Celular"} ${so.device.brand} ${so.device.model}`} />
-              <Info label="IMEI / nº de série" value={so.device.imei || "Não informado"} />
-              <Info label="Acessórios deixados" value={so.accessories || "Nenhum"} />
-              <Info label="Técnico responsável" value={technician ?? "Não definido"} />
-              {!closedServiceStatuses.includes(so.status) && <PasswordInfo password={so.device.password} />}
-              <Info label="Defeito relatado" value={so.problem} wide />
-              {so.diagnosis && <Info label="Diagnóstico / laudo (interno)" value={so.diagnosis} wide />}
-            </dl>
-          </Card>
-
-          <ReturnsCard key={`retornos-${so.id}`} so={so} returns={returns.value} stock={stock.value} error={returns.error ?? stock.error} />
-
-          {!!stock.value?.refunds.length && (
-            <Card title="Peça devolvida ao fornecedor">
-              <ul className="divide-y divide-line">
-                {stock.value.refunds.map((r) => (
-                  <RefundRow key={`${r.id}-${r.refundedOn}`} r={r} />
-                ))}
-              </ul>
-            </Card>
-          )}
-
-          <ValuesCard so={so} returns={returns.value ?? []} stock={stock.value} matches={data.cardMatches.filter((m) => m.refKind === "os" && m.refId === so.id)} />
-
-          {serviceRows(data, so).length > 0 && (
-            <Card>
-              <CardCheck rows={serviceRows(data, so)} data={data} className="space-y-4 p-4 md:px-5" />
-            </Card>
-          )}
-
-          <Card title="Fotos do aparelho">
-            <PhotoGallery serviceOrderId={so.id} />
-          </Card>
-
-          <ChecklistSummary so={so} />
-          <NotesEditor key={so.id} so={so} />
-        </div>
-
-        <div className="space-y-4">
-          <Card title="Cliente">
-            <div className="space-y-1 px-4 py-3 text-sm md:px-5">
-              <p className="font-semibold">{so.customer.name}</p>
-              {so.customer.phone && <p className="text-muted">{so.customer.phone}</p>}
-              {so.customer.doc && <p className="text-muted">CPF / CNPJ {so.customer.doc}</p>}
-              {so.customer.phone && (
-                <a href={customerWhatsapp(so.customer.phone, waMessage)} target="_blank" rel="noopener noreferrer" className={`${btn.secondary} mt-3 w-full`}>
-                  <MessageCircle className="size-4" aria-hidden />
-                  {so.status === "pronto" ? "Avisar que está pronto" : so.status === "aguardando-aprovacao" ? "Enviar orçamento" : "Chamar no WhatsApp"}
-                </a>
-              )}
-              {so.customer.id && (
-                <Link href={`/admin/assistencia/clientes/${so.customer.id}`} className={`${btn.ghost} mt-2 w-full`}>
-                  <UserRound className="size-4" aria-hidden /> Ver ficha do cliente
-                </Link>
-              )}
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3">
+              {wide && <span className="font-mono font-bold text-accent-2">#{so.number}</span>}
+              <button
+                type="button"
+                onClick={() => changeTo(next ?? so.status)}
+                aria-haspopup="dialog"
+                aria-label={`Status: ${st.label}. Mudar status`}
+                className="pressable relative inline-flex rounded-full after:absolute after:-inset-2"
+              >
+                <Badge tone={st.tone}>
+                  {st.label} <ChevronDown className="size-3.5" aria-hidden />
+                </Badge>
+              </button>
             </div>
-          </Card>
-
-          <Card title="Garantia">
-            <p className="px-4 py-3 text-sm md:px-5">
-              {warrantyLabel(so.warrantyDays)}
-              {so.warrantyType === "legal" && " (garantia legal)"}
-              {so.deliveredAt ? (
-                <>
-                  , até <strong>{formatDate(warrantyEnd(so.deliveredAt, so.warrantyDays))}</strong>.
-                </>
-              ) : (
-                ", contados da entrega."
-              )}
+            <h1 className="mt-2.5 font-display text-2xl font-extrabold tracking-tight md:text-3xl">
+              {so.device.brand} {so.device.model}
+            </h1>
+            <p className="mt-1 text-muted">
+              {so.customer.name} · {so.serviceName ?? so.problem}
             </p>
-          </Card>
-
-          <Card title="Linha do tempo">
-            <ol className="space-y-3 px-4 py-4 text-sm md:px-5">
-              {[...so.history].reverse().map((h, i) => (
-                <li key={i} className="flex gap-3">
-                  <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${i === 0 ? "bg-brand-orange" : "bg-line"}`} />
-                  <span>
-                    <span className="font-semibold">{serviceStatus[h.status].label}</span>
-                    <span className="block text-muted">{formatDateTime(h.at)} · {h.by}</span>
-                    {h.note && <span className="mt-0.5 block">{h.note}</span>}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </Card>
+          </div>
+          {wide && (
+            <div className="flex flex-wrap items-center gap-2">
+              {quickActions}
+              <ActionsMenu items={menu} bordered />
+              {nextButton}
+            </div>
+          )}
         </div>
+        <div className="mt-4 lg:mt-6">
+          <StatusProgress status={so.status} />
+        </div>
+        {!wide && <div className="mt-4 grid auto-cols-fr grid-flow-col gap-2">{quickActions}</div>}
+      </header>
+
+      <div className="mt-4 grid gap-4 lg:mt-6 lg:grid-cols-[1fr_21rem] lg:items-start [&>*]:min-w-0">
+        <div className="space-y-4">
+          <div ref={tabsRef} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top))] lg:scroll-mt-4">
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "resumo", label: "Resumo" },
+                { value: "checklist", label: "Checklist", defects },
+                { value: "historico", label: "Histórico" },
+              ]}
+            />
+          </div>
+
+          {/* as abas ficam montadas: trocar de aba não perde uma anotação nem um envio de foto */}
+          <div role="tabpanel" aria-label="Resumo" hidden={tab !== "resumo"} className="space-y-4">
+            {!wide && values}
+            <ProblemCard so={so} technician={technician} />
+            <ChecklistSummary so={so} photos={photos.photos} onOpen={openChecklist} />
+            {!wide && customer}
+            <DeviceCard so={so} />
+            <div ref={returnsRef} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top))] empty:hidden lg:scroll-mt-4">
+              <ReturnsCard so={so} returns={returns.value} stock={stock.value} error={returns.error ?? stock.error} />
+            </div>
+            {!!stock.value?.refunds.length && (
+              <Card title="Peça devolvida ao fornecedor">
+                <ul className="divide-y divide-line">
+                  {stock.value.refunds.map((r) => (
+                    <RefundRow key={`${r.id}-${r.refundedOn}`} r={r} />
+                  ))}
+                </ul>
+              </Card>
+            )}
+            <NotesEditor so={so} />
+            {!wide && dates}
+          </div>
+          <div role="tabpanel" aria-label="Checklist" hidden={tab !== "checklist"} className="space-y-4">
+            <Card title="Fotos do aparelho">
+              <PhotoGallery {...photos} />
+            </Card>
+            <ChecklistCard so={so} />
+          </div>
+          <div role="tabpanel" aria-label="Histórico" hidden={tab !== "historico"}>
+            <TimelineCard so={so} />
+          </div>
+        </div>
+
+        {wide && (
+          <aside aria-label="Valor, cliente e prazos" className="space-y-4">
+            {values}
+            {customer}
+            {dates}
+          </aside>
+        )}
       </div>
+
+      {/* Celular: próxima etapa sempre à mão, logo acima da navegação de baixo */}
+      {!wide && nextButton && (
+        <>
+          <div aria-hidden className="h-16" />
+          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 border-t border-line bg-ink/95 px-4 py-2.5 backdrop-blur md:px-6">{nextButton}</div>
+        </>
+      )}
+
+      <StatusDialog
+        key={so.status}
+        so={so}
+        data={data}
+        stock={stock.value}
+        selected={changing?.to ?? null}
+        onSelect={changeTo}
+        onClose={() => setChanging(null)}
+      />
     </>
   );
 }
 
-function Info({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
-  return (
-    <div className={wide ? "sm:col-span-2" : ""}>
-      <dt className="text-muted">{label}</dt>
-      <dd className="mt-0.5 font-medium whitespace-pre-line">{value}</dd>
-    </div>
-  );
-}
+/* ---------- Abas ---------- */
 
-/** A senha só aparece quando alguém pede (o cliente pode estar olhando a tela). */
-function PasswordInfo({ password }: { password?: string }) {
-  const [visible, setVisible] = useState(false);
-  return (
-    <div>
-      <dt className="text-muted">Senha de desbloqueio</dt>
-      <dd className="mt-0.5 flex items-center gap-2 font-medium">
-        {password ? (visible ? password : "••••••") : "Não informada"}
-        {password && (
-          <button type="button" onClick={() => setVisible((x) => !x)} className="text-sm font-semibold text-accent-2 hover:underline">
-            {visible ? "Esconder" : "Mostrar"}
-          </button>
-        )}
-      </dd>
-    </div>
-  );
-}
-
-function ValuesCard({ so, returns, stock, matches }: { so: ServiceOrder; returns: ServiceReturn[]; stock?: OrderStock; matches: CardMatch[] }) {
-  const fees = so.payments.reduce((s, p) => s + p.fee, 0);
-  const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
-  const costs = (so.partsCost ?? 0) + (so.partsShipping ?? 0) + so.stockCost;
-  const lines = stock?.parts.filter((l) => !l.returnId) ?? [];
-  const warranty = returnsCost(returns);
-  const profit = (so.price ?? 0) + surcharge - fees - costs - warranty;
-  return (
-    <Card title="Valores e orçamento">
-      <div className="divide-y divide-line text-sm [&>*]:p-4 md:[&>*]:px-5">
-        <dl className="space-y-2">
-          {so.serviceName && <Row label="Serviço" value={so.serviceName} />}
-          {so.discount > 0 && so.subtotal !== undefined && (
-            <>
-              <Row label="Preço do serviço" value={formatPrice(so.subtotal)} />
-              <Row label="Desconto" value={`− ${formatPrice(so.discount)}`} />
-            </>
-          )}
-          <Row label="Total ao cliente" value={so.price !== undefined ? formatPrice(so.price) : "Sem valor"} strong />
-          {surcharge > 0 && so.price !== undefined && (
-            <>
-              <Row label="Acréscimo (taxa repassada)" value={`+ ${formatPrice(surcharge)}`} />
-              <Row label="Cliente pagou" value={formatPrice(so.price + surcharge)} strong />
-            </>
-          )}
-          {so.payments.map((p, i) => (
-            <Row
-              key={i}
-              label={p.label}
-              value={`${formatPrice(p.charged)}${p.fee ? ` (taxa ${formatPrice(p.fee)}${p.surcharge > 0 ? ", repassada" : ""}${matches.some((m) => m.line === i) ? ", conferida" : ""})` : ""}`}
-            />
-          ))}
-        </dl>
-        {(so.partType || so.approval) && (
-          <dl className="space-y-2">
-            {so.partType && <Row label="Peça" value={`${partType[so.partType]}${so.partAuthorized ? " (autorizada pelo cliente)" : ""}`} />}
-            {so.approval && (
-              <Row
-                label="Orçamento"
-                value={so.approval === "aguardando" ? approvalLabel.aguardando : `Aprovado: ${approvalLabel[so.approval]}${so.approvedAt ? `, ${formatDateTime(so.approvedAt)}` : ""}`}
-              />
-            )}
-          </dl>
-        )}
-        <dl className="space-y-2">
-          {so.stockCost > 0 && !lines.length && <Row label="Peças do estoque (interno)" value={formatPrice(so.stockCost)} />}
-          {lines.map((l) => (
-            <Row key={l.partId} label={`${l.quantity} × ${l.name} (estoque, interno)`} value={formatPrice(l.quantity * l.unitCost)} />
-          ))}
-          <Row label="Outras peças (interno)" value={formatPrice(so.partsCost ?? 0)} />
-          {so.partsShipping !== undefined && <Row label="Frete (interno)" value={formatPrice(so.partsShipping)} />}
-          {so.supplier && <Row label="Fornecedor (interno)" value={so.supplier} />}
-          {warranty > 0 && <Row label="Retornos em garantia (interno)" value={formatPrice(warranty)} />}
-          {so.partsLostOn ? (
-            <Row label={`Perda em peças e frete (${formatDay(so.partsLostOn)})`} value={formatPrice(costs)} strong danger />
-          ) : (
-            so.price !== undefined && so.status !== "cancelado" && so.status !== "sem-conserto" && <Row label="Lucro estimado" value={formatPrice(profit)} strong danger={profit < 0} />
-          )}
-        </dl>
-      </div>
-    </Card>
-  );
-}
-
-function ChecklistSummary({ so }: { so: ServiceOrder }) {
-  const filled = Object.keys(so.checklist).length > 0;
-  const notOk = checklistItems.filter((c) => so.checklist[c.id] !== "ok");
-  return (
-    <Card title="Checklist de entrada">
-      <div className="space-y-3 p-4 text-sm md:px-5">
-        {!filled ? (
-          <p className="text-muted">Não preenchido.</p>
-        ) : notOk.length === 0 ? (
-          <p>Todos os {checklistItems.length} itens OK.</p>
-        ) : (
-          <>
-            <ul className="space-y-2">
-              {notOk.map((c) => {
-                const value = checkValue[so.checklist[c.id] ?? "nao-testado"];
-                return (
-                  <li key={c.id} className="flex items-center justify-between gap-3">
-                    <span className="font-medium">{c.label}</span>
-                    <Badge tone={value.tone}>{value.label}</Badge>
-                  </li>
-                );
-              })}
-            </ul>
-            {notOk.length < checklistItems.length && <p className="text-muted">Os outros {checklistItems.length - notOk.length} itens estão OK.</p>}
-          </>
-        )}
-        {so.checklistNote && <p>Observações: {so.checklistNote}</p>}
-      </div>
-    </Card>
-  );
-}
-
-/** Status em que o serviço só deveria estar com o orçamento aprovado. */
-const needsApproval: ServiceStatus[] = ["aguardando-peca", "em-reparo", "pronto", "entregue"];
-
-type PayItem = ReturnType<typeof resolvePayments>["items"][number];
-type Confirmed = ReturnType<typeof paymentsToSave>;
-type MachinePaid = { account: string; paymentId: string; methodId: string; amount: number };
-
-function StatusChanger({ so, next, data, stock }: { so: ServiceOrder; next?: ServiceStatus; data: AdminData; stock?: OrderStock }) {
-  const [choice, setChoice] = useState<ServiceStatus>(next ?? so.status);
-  const [note, setNote] = useState("");
-  const [payments, setPayments] = useState<PayLine[]>(() => paymentLinesOf(so));
-  /** O que aconteceu com as peças, ao cancelar ou encerrar sem conserto. */
-  const [closing, setClosing] = useState<ClosingState>(emptyClosing);
-  const action = useAction();
-  const { terminals } = useTerminals();
-  /** Conferindo o modo da maquininha antes de entregar. */
-  const [checking, setChecking] = useState(false);
-  /** Formas já pagas na maquininha nesta entrega (posição da forma → pagamento). */
-  const [paidOnMachine, setPaidOnMachine] = useState<Record<number, MachinePaid>>({});
-  /** Cobrando na maquininha: as formas que faltam cobrar, uma de cada vez. */
-  const [charging, setCharging] = useState<{ lines: number[]; pos: number; items: PayItem[]; confirmed: Confirmed } | null>(null);
-  const needsPrice = choice === "entregue" && !so.price;
-  // entregar lança o valor no caixa: antes, confirma como o cliente pagou
-  const paying = choice === "entregue" && so.status !== "entregue" && so.price !== undefined && !isInCash(so, data);
-
-  const unrepaired = (s: ServiceStatus) => s === "sem-conserto" || s === "cancelado";
-  const stockLines = stock?.parts.filter((l) => !l.returnId) ?? [];
-  const asksParts = unrepaired(choice) && !unrepaired(so.status) && !isInCash(so, data) && (stockLines.length > 0 || (so.partsCost ?? 0) > 0);
-
-  // alguma forma vai ser cobrada na maquininha ligada ao sistema
-  const usesMachine = paying && payments.some((l) => chargesOnTerminal(data.paymentMethods.find((m) => m.id === l.methodId), terminals));
-
-  /** Grava a entrega e liga as formas pagas na maquininha aos pagamentos (conferidas, com a taxa real). */
-  const deliver = async (confirmed: Confirmed | undefined, paid: Record<number, MachinePaid>) => {
-    await adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed);
-    for (const [line, p] of Object.entries(paid)) {
-      // se a conferência falhar, a forma fica "a conferir" e dá para conferir na tela da OS
-      await adminActions.confirmCardMatch({ refKind: "os", refId: so.id, line: Number(line), account: p.account, paymentId: p.paymentId }).catch(() => undefined);
-    }
-  };
-
-  const submit = async (e: React.FormEvent) => {
+function Tabs({ value, onChange, options }: { value: Tab; onChange: (t: Tab) => void; options: { value: Tab; label: string; defects?: number }[] }) {
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
     e.preventDefault();
-    if (checking) return;
-    if (asksParts || (unrepaired(choice) && so.stockCost > 0 && !stock)) {
-      if (!stock && so.stockCost > 0) return action.setError("As peças desta OS ainda não carregaram. Espere um pouco e tente de novo.");
-      const result = closingToSave(closing, so, stockLines);
-      if ("error" in result) return action.setError(result.error);
-      void action.run(() => adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, undefined, result.parts));
-      return;
-    }
-    let confirmed: Confirmed | undefined;
-    let items: PayItem[] = [];
-    if (paying) {
-      const pay = resolvePayments(payments, data.paymentMethods, so.price!);
-      if (pay.error) return action.setError(pay.error);
-      if (!pay.items.length) return action.setError("Confirme a forma de pagamento.");
-      confirmed = paymentsToSave(pay.items);
-      items = pay.items;
-    }
-    if (
-      so.approval === "aguardando" &&
-      needsApproval.includes(choice) &&
-      !(await confirmDialog({
-        title: "Orçamento não aprovado",
-        message: `O cliente ainda não aprovou o orçamento desta OS. Mudar para "${serviceStatus[choice].label}" mesmo assim?`,
-        confirmLabel: "Mudar mesmo assim",
-      }))
-    ) {
-      return;
-    }
-    // só vale o que foi pago para a mesma forma e o mesmo valor (se mudou a forma depois, cobra de novo)
-    const paid = Object.fromEntries(
-      Object.entries(paidOnMachine).filter(([i, p]) => items[Number(i)]?.methodId === p.methodId && items[Number(i)]?.charged === p.amount),
-    );
-    const toCharge = items
-      .map((it, i) => i)
-      .filter((i) => !paid[i] && chargesOnTerminal(data.paymentMethods.find((m) => m.id === items[i].methodId), terminals));
-    if (toCharge.length) {
-      action.setError("");
-      setPaidOnMachine(paid);
-      setCharging({ lines: toCharge, pos: 0, items, confirmed: confirmed! });
-      return;
-    }
-    // as formas que ainda não foram pagas na maquininha vão ser só registradas
-    setChecking(true);
-    const check = await canRegisterWithoutCharge(
-      items.filter((_, i) => !paid[i]).map((it) => data.paymentMethods.find((m) => m.id === it.methodId)),
-    );
-    setChecking(false);
-    if (!check.ok) return action.setError(check.message ?? "");
-    void action.run(() => deliver(confirmed, paid));
+    const i = (options.findIndex((o) => o.value === value) + step + options.length) % options.length;
+    onChange(options[i].value);
+    (e.currentTarget.children[i] as HTMLElement).focus();
   };
-
-  /** Uma forma foi paga na maquininha: vai para a próxima, ou grava a entrega se era a última. */
-  const chargedLine = async (payment: { account: string; paymentId: string }) => {
-    if (!charging) return;
-    const line = charging.lines[charging.pos];
-    const it = charging.items[line];
-    const paid = { ...paidOnMachine, [line]: { ...payment, methodId: it.methodId, amount: it.charged } };
-    setPaidOnMachine(paid);
-    if (charging.pos + 1 < charging.lines.length) {
-      setCharging({ ...charging, pos: charging.pos + 1 });
-      return;
-    }
-    await deliver(charging.confirmed, paid);
-    setCharging(null);
-  };
-
   return (
-    <Card>
-      <div className="p-4 md:p-5">
-        {/* trilha do fluxo */}
-        <ol aria-label="Etapas do conserto" className="scroller bleed-x mb-4 gap-1.5">
-          {serviceFlow.map((s, i) => {
-            const reached = serviceFlow.indexOf(so.status) >= i;
-            return (
-              <li key={s} aria-current={so.status === s ? "step" : undefined} className={`rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${so.status === s ? "bg-brand-orange text-black" : reached ? "bg-brand-orange/15 text-accent" : "bg-text/6 text-muted"}`}>
-                {i + 1}. {serviceStatus[s].label}
-              </li>
-            );
-          })}
-        </ol>
-
-        <form className="grid gap-3 sm:grid-cols-[14rem_1fr_auto] sm:items-end" onSubmit={submit}>
-          <Field label="Mudar status para">
-            <select id="os-status" value={choice} onChange={(e) => setChoice(e.target.value as ServiceStatus)} className={inputClass}>
-              {[...serviceFlow, "sem-conserto" as const, "cancelado" as const].map((s) => (
-                <option key={s} value={s}>{serviceStatus[s].label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Observação (opcional)">
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: trocado conector de carga" className={inputClass} />
-          </Field>
-          <button type="submit" disabled={choice === so.status || action.pending || checking} className={btn.primary}>
-            <ArrowRight className="size-4" aria-hidden /> {action.pending || checking ? "Salvando…" : usesMachine ? "Cobrar e entregar" : "Atualizar"}
+    <div role="tablist" aria-label="Partes da OS" onKeyDown={move} className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-card p-1 shadow-soft">
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            className={`pressable flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold ${active ? "bg-text/10 text-text" : "text-muted hover:bg-text/5 hover:text-text"}`}
+          >
+            {o.label}
+            {!!o.defects && (
+              <span className="min-w-5 rounded-full bg-red-500/12 px-1.5 text-center text-xs leading-5 font-bold text-red-700 tabular-nums dark:text-red-300">
+                {o.defects}
+                <span className="sr-only"> {o.defects === 1 ? "defeito" : "defeitos"}</span>
+              </span>
+            )}
           </button>
-          {asksParts && (
-            <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
-              <PartsClosingFields so={so} lines={stockLines} value={closing} onChange={(c) => { setClosing(c); action.setError(""); }} />
-            </div>
-          )}
-          {paying && (
-            <div className="rounded-xl border border-line p-4 max-sm:order-first sm:col-span-3 sm:row-start-1">
-              <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(so.price!)}?</p>
-              <PaymentLines lines={payments} onChange={setPayments} methods={data.paymentMethods} total={so.price!} />
-              {Object.keys(paidOnMachine).length > 0 && (
-                <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
-                  Já pago na maquininha: {Object.values(paidOnMachine).map((p) => formatPrice(p.amount)).join(" + ")}. Clique em Atualizar para concluir a entrega.
-                </p>
-              )}
-            </div>
-          )}
-        </form>
-        {charging && (() => {
-          const line = charging.lines[charging.pos];
-          const it = charging.items[line];
-          return (
-            <PointChargeDialog
-              key={`${line}-${charging.pos}`}
-              methodId={it.methodId}
-              optionId={it.optionId}
-              optionLabel={it.label.split(" · ").slice(1).join(" · ") || it.label}
-              amount={it.charged}
-              description={`Sampaio Cell · OS #${so.number}`}
-              onPaid={chargedLine}
-              onClose={() => setCharging(null)}
-            />
-          );
-        })()}
-        {action.error && <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{action.error}</p>}
-        <p className="mt-2 text-xs text-muted">
-          {needsPrice
-            ? "Atenção: esta OS está sem valor. Informe o valor em Editar OS para ela entrar no caixa ao ser entregue."
-            : `O cliente verá: “${publicStatusText(choice, so.warrantyDays)}”`}
-        </p>
-      </div>
-    </Card>
+        );
+      })}
+    </div>
   );
 }
 
-function NotesEditor({ so }: { so: ServiceOrder }) {
-  const [saved, setSaved] = useState(false);
-  const action = useAction();
+/* ---------- Menu de três pontos ---------- */
+
+type MenuItem = { label: string; icon: LucideIcon; href?: string; onClick?: () => void; danger?: boolean };
+
+function ActionsMenu({ items, bordered }: { items: MenuItem[]; bordered?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
-    <Card title="Recado e anotações">
-      <form
-        className="grid gap-4 p-4 md:p-5"
-        onChange={() => setSaved(false)}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          const ok = await action.run(() =>
-            adminActions.updateServiceNotes(so.id, {
-              publicNote: String(f.get("publica") ?? "").trim() || undefined,
-              internalNote: String(f.get("interna") ?? "").trim() || undefined,
-            }),
-          );
-          setSaved(ok);
-        }}
+    <div className="relative">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label="Mais ações"
+        className={`${iconBtn} ${bordered ? "border border-line bg-card" : ""}`}
       >
-        <Field label="Recado para o cliente" hint="Aparece na consulta de OS do site.">
-          <textarea name="publica" defaultValue={so.publicNote} className={textareaClass} />
-        </Field>
-        <Field label="Anotações internas" hint="Só a equipe vê.">
-          <textarea name="interna" defaultValue={so.internalNote} className={textareaClass} />
-        </Field>
-        <div className="flex items-center gap-3">
-          <button type="submit" disabled={action.pending} className={btn.secondary}>
-            {action.pending ? "Salvando…" : "Salvar"}
-          </button>
-          <span role="status" className={`text-sm ${action.error ? "text-red-700 dark:text-red-300" : "text-muted"}`}>
-            {action.error || (saved ? "Salvo!" : "")}
-          </span>
-        </div>
-      </form>
-    </Card>
+        <EllipsisVertical className="size-5" aria-hidden />
+      </button>
+      {open && (
+        <>
+          {/* altura própria: dentro da barra com desfoque, o inset-0 pararia na altura dela */}
+          <div className="fixed inset-x-0 top-0 z-10 h-dvh" onClick={() => setOpen(false)} aria-hidden />
+          <ul className="absolute top-full right-0 z-20 mt-2 w-64 rounded-2xl border border-line bg-card p-1.5 shadow-2xl">
+            {items.map(({ label, icon: Icon, href, onClick, danger }) => {
+              const cls = `flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold hover:bg-text/5 active:bg-text/10 ${danger ? "text-red-700 dark:text-red-300" : ""}`;
+              const body = (
+                <>
+                  <Icon className="size-4 shrink-0" aria-hidden /> {label}
+                </>
+              );
+              return (
+                <li key={label}>
+                  {href ? (
+                    <Link href={href} onClick={() => setOpen(false)} className={cls}>{body}</Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onClick?.();
+                      }}
+                      className={cls}
+                    >
+                      {body}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
