@@ -28,8 +28,11 @@ export function PrintReceipt({ so, className = btn.secondary, children }: { so: 
     <>
       <button
         type="button"
-        onClick={() => {
+        onClick={async () => {
           flushSync(() => setMounted(true));
+          // espera a logo carregar, senão a primeira impressão sai sem ela
+          const logo = document.querySelector<HTMLImageElement>("[data-print-sheet] img");
+          if (logo && !logo.complete) await logo.decode().catch(() => undefined);
           window.print();
         }}
         className={className}
@@ -68,8 +71,11 @@ function Receipt({ so }: { so: ServiceOrder }) {
   const surcharge = so.payments.reduce((s, p) => s + p.surcharge, 0);
   return (
     <div data-print-sheet className="bg-white font-sans text-[11px] leading-snug text-black">
-      <header className="flex items-start justify-between gap-6 border-b-2 border-black pb-2">
-        <div>
+      <header className="flex items-center justify-between gap-6 border-b-2 border-black pb-2">
+        {/* <img> comum: o next/image carrega depois e a logo sairia em branco na impressão */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/sc-logo.png" alt={store.name} width={1038} height={659} className="h-20 w-auto shrink-0" />
+        <div className="mr-auto">
           <p className="text-xl font-black">{store.name}</p>
           <p>{store.tagline}</p>
           <p>{fullAddress}, CEP {store.address.zip}</p>
