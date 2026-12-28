@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ArrowRight, CircleAlert, X } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { paymentsToSave, resolvePayments, type PayLine } from "@/lib/admin/fees";
+import { moneyInput, parseMoney } from "@/lib/admin/format";
 import { publicStatusText, serviceFlow, serviceStatus, serviceSteps } from "@/lib/admin/labels";
 import { isInCash, paymentLinesOf } from "@/lib/admin/service-form";
 import type { OrderStock } from "@/lib/admin/queries";
@@ -93,10 +94,27 @@ export function StatusDialog({
   /** Formas já pagas na maquininha nesta entrega (posição da forma → pagamento). */
   const [paidOnMachine, setPaidOnMachine] = useState<Record<number, MachinePaid>>({});
   /** Cobrando na maquininha: as formas que faltam cobrar, uma de cada vez. */
-  const [charging, setCharging] = useState<{ lines: number[]; pos: number; items: PayItem[]; confirmed: Confirmed } | null>(null);
+  const [charging, setCharging] = useState<{ lines: number[]; pos: number; items: PayItem[]; confirmed: Confirmed; discount: number } | null>(null);
   const needsPrice = choice === "entregue" && !so.price;
   // entregar lança o valor no caixa: antes, confirma como o cliente pagou
   const paying = choice === "entregue" && so.status !== "entregue" && so.price !== undefined && !isInCash(so, data);
+
+  // desconto dado no balcão, na hora de entregar (começa com o que já está na OS)
+  const subtotal = so.subtotal ?? so.price ?? 0;
+  const [discountKind, setDiscountKind] = useState<"valor" | "pct">("valor");
+  const [discountText, setDiscountText] = useState(() => (so.discount ? moneyInput(so.discount) : ""));
+  // a janela fica montada: se a OS foi editada (valor ou desconto), volta ao que está nela
+  const priceKey = `${subtotal}|${so.discount}`;
+  const [seenPrice, setSeenPrice] = useState(priceKey);
+  if (seenPrice !== priceKey) {
+    setSeenPrice(priceKey);
+    setDiscountKind("valor");
+    setDiscountText(so.discount ? moneyInput(so.discount) : "");
+  }
+  const typed = parseMoney(discountText) ?? 0;
+  const discount = Number.isNaN(typed) ? NaN : discountKind === "pct" ? Math.round(subtotal * typed) / 100 : typed;
+  const discountError = Number.isNaN(discount) ? "Desconto inválido." : discount >= subtotal ? "O desconto precisa ser menor que o valor do serviço." : "";
+  const total = discountError ? (so.price ?? 0) : Math.round((subtotal - discount) * 100) / 100;
 
   const unrepaired = (s: ServiceStatus) => s === "sem-conserto" || s === "cancelado";
   const stockLines = stock?.parts.filter((l) => !l.returnId) ?? [];
@@ -106,8 +124,8 @@ export function StatusDialog({
   const usesMachine = paying && payments.some((l) => chargesOnTerminal(data.paymentMethods.find((m) => m.id === l.methodId), terminals));
 
   /** Grava a entrega e liga as formas pagas na maquininha aos pagamentos (conferidas, com a taxa real). */
-  const deliver = async (confirmed: Confirmed | undefined, paid: Record<number, MachinePaid>) => {
-    await adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed);
+  const deliver = async (confirmed: Confirmed | undefined, paid: Record<number, MachinePaid>, discount?: number) => {
+    await adminActions.setServiceStatus(so.id, choice, note.trim() || undefined, confirmed, undefined, discount);
     for (const [line, p] of Object.entries(paid)) {
       // se a conferência falhar, a forma fica "a conferir" e dá para conferir na tela da OS
       await adminActions.confirmCardMatch({ refKind: "os", refId: so.id, line: Number(line), account: p.account, paymentId: p.paymentId }).catch(() => undefined);
@@ -146,7 +164,8 @@ export function StatusDialog({
     let confirmed: Confirmed | undefined;
     let items: PayItem[] = [];
     if (paying) {
-      const pay = resolvePayments(payments, data.paymentMethods, so.price!);
+      if (discountError) return action.setError(discountError);
+      const pay = resolvePayments(payments, data.paymentMethods, total);
       if (pay.error) return action.setError(pay.error);
       if (!pay.items.length) return action.setError("Confirme a forma de pagamento.");
       confirmed = paymentsToSave(pay.items);
@@ -173,7 +192,7 @@ export function StatusDialog({
     if (toCharge.length) {
       action.setError("");
       setPaidOnMachine(paid);
-      setCharging({ lines: toCharge, pos: 0, items, confirmed: confirmed! });
+      setCharging({ lines: toCharge, pos: 0, items, confirmed: confirmed!, discount });
       return;
     }
     // as formas que ainda não foram pagas na maquininha vão ser só registradas
@@ -183,7 +202,7 @@ export function StatusDialog({
     );
     setChecking(false);
     if (!check.ok) return action.setError(check.message ?? "");
-    void action.run(() => deliver(confirmed, paid));
+    void action.run(() => deliver(confirmed, paid, paying ? discount : undefined));
   };
 
   /** Uma forma foi paga na maquininha: vai para a próxima, ou grava a entrega se era a última. */
@@ -197,7 +216,7 @@ export function StatusDialog({
       setCharging({ ...charging, pos: charging.pos + 1 });
       return;
     }
-    await deliver(charging.confirmed, paid);
+    await deliver(charging.confirmed, paid, charging.discount);
     setCharging(null);
   };
 
@@ -227,8 +246,30 @@ export function StatusDialog({
           )}
           {paying && (
             <div className="rounded-xl border border-line p-4">
-              <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(so.price!)}?</p>
-              <PaymentLines lines={payments} onChange={setPayments} methods={data.paymentMethods} total={so.price!} />
+              <div className="mb-4 flex items-end gap-2">
+                <Field label={`Desconto (serviço de ${formatPrice(subtotal)})`} className="min-w-0 flex-1">
+                  <input
+                    value={discountText}
+                    onChange={(e) => { setDiscountText(e.target.value); action.setError(""); }}
+                    inputMode="decimal"
+                    placeholder="0"
+                    autoComplete="off"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </Field>
+                <select
+                  aria-label="Desconto em reais ou porcentagem"
+                  value={discountKind}
+                  onChange={(e) => { setDiscountKind(e.target.value as "valor" | "pct"); action.setError(""); }}
+                  className={`${inputClass} w-20! px-3!`}
+                >
+                  <option value="valor">R$</option>
+                  <option value="pct">%</option>
+                </select>
+              </div>
+              {discountError && discountText.trim() && <p className="-mt-2 mb-3 text-sm text-red-700 dark:text-red-300">{discountError}</p>}
+              <p className="mb-3 font-semibold">Como o cliente pagou {formatPrice(total)}?</p>
+              <PaymentLines lines={payments} onChange={setPayments} methods={data.paymentMethods} total={total} />
               {Object.keys(paidOnMachine).length > 0 && (
                 <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
                   Já pago na maquininha: {Object.values(paidOnMachine).map((p) => formatPrice(p.amount)).join(" + ")}. Clique em {usesMachine ? "Cobrar e entregar" : "Atualizar"} para concluir a entrega.

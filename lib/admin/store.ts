@@ -673,10 +673,20 @@ export const adminActions = {
     await reloadAdminData();
   },
 
-  /** Ao entregar, `payments` é a forma de pagamento confirmada na hora. Ao cancelar, `parts` é o destino das peças. */
-  async setServiceStatus(id: string, status: ServiceStatus, note?: string, payments?: ServiceOrderInput["payments"], parts?: PartsClosing) {
+  /**
+   * Ao entregar, `payments` é a forma de pagamento confirmada na hora e `discount` o desconto
+   * dado no balcão (em reais). Ao cancelar, `parts` é o destino das peças.
+   */
+  async setServiceStatus(id: string, status: ServiceStatus, note?: string, payments?: ServiceOrderInput["payments"], parts?: PartsClosing, discount?: number) {
     check(
-      await supabaseBrowser().rpc("set_service_status", { p_id: id, p_status: status, p_note: note ?? null, p_payments: payments ?? null, p_parts: parts ?? null }),
+      await supabaseBrowser().rpc("set_service_status", {
+        p_id: id,
+        p_status: status,
+        p_note: note ?? null,
+        p_payments: payments ?? null,
+        p_parts: parts ?? null,
+        ...(discount !== undefined && { p_discount: discount }),
+      }),
     );
     await reloadAdminData();
   },
@@ -716,6 +726,18 @@ export const adminActions = {
     const id = c.id ?? (checkUnique(await table.insert(row).select("id").single(), messages).id as string);
     await reloadAdminData();
     return id;
+  },
+
+  /**
+   * Exclui a OS em definitivo: some do caixa, das taxas, dos relatórios e da lista; as peças
+   * do estoque voltam. `afterDelete` roda antes de recarregar (para sair da tela da OS).
+   */
+  async deleteServiceOrder(id: string, afterDelete?: () => void) {
+    check(await supabaseBrowser().rpc("delete_service_order", { p_id: id }));
+    // a OS já saiu do banco: foto que não apagar agora só fica sem uso no armazenamento
+    await deleteServicePhotos(id).catch((e) => console.error("Fotos da OS excluída:", e));
+    afterDelete?.();
+    await reloadAdminData();
   },
 
   async deleteServiceCustomer(id: string) {
