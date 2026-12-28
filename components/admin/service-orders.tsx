@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ChevronDown, CirclePlus, EllipsisVertical, MessageCircle, Pencil, Printer, RefreshCw, RotateCcw, UserRound, Wrench, X, type LucideIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, ChevronDown, CirclePlus, EllipsisVertical, MessageCircle, Pencil, Printer, RefreshCw, RotateCcw, Trash2, UserRound, Wrench, X, type LucideIcon } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { customerWhatsapp } from "@/lib/admin/format";
 import { closedServiceStatuses, serviceFlow, serviceNextLabel, serviceStatus } from "@/lib/admin/labels";
 import { fetchOrderStock, fetchReturns, useRemote } from "@/lib/admin/queries";
-import { useServiceOrder } from "@/lib/admin/store";
+import { adminActions, useServiceOrder } from "@/lib/admin/store";
 import type { AdminData, ServiceOrder, ServiceStatus } from "@/lib/admin/types";
+import { alertDialog, confirmDialog } from "./dialogs";
 import { RefundRow } from "./part-refunds";
 import {
   ChecklistCard,
@@ -60,6 +62,7 @@ function whatsappMessage(so: ServiceOrder) {
 
 function DetailView({ so, data }: { so: ServiceOrder; data: AdminData }) {
   const wide = useIsWide();
+  const router = useRouter();
   const returns = useRemote(so.id, () => fetchReturns(so.id));
   const stock = useRemote(so.id, () => fetchOrderStock(so.id));
   const photos = useServicePhotos(so.id);
@@ -104,6 +107,28 @@ function DetailView({ so, data }: { so: ServiceOrder; data: AdminData }) {
       { label: "Cancelar OS", icon: X, danger: true, onClick: () => changeTo("cancelado") },
     );
   }
+  menu.push({ label: "Excluir OS", icon: Trash2, danger: true, onClick: () => void remove() });
+
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: `Excluir a OS #${so.number}?`,
+      message: (
+        <>
+          A OS some de vez: da lista, do caixa, do faturamento e dos relatórios. As fotos são apagadas e as peças do estoque
+          usadas nela voltam para o estoque. <strong>Não dá para desfazer.</strong>
+          {so.status === "entregue" && " Esta OS já foi entregue: o valor recebido sai do caixa."}
+        </>
+      ),
+      confirmLabel: "Excluir de vez",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await adminActions.deleteServiceOrder(so.id, () => router.replace(serviceListReturn));
+    } catch (e) {
+      await alertDialog(e instanceof Error ? e.message : "Não deu para excluir a OS. Tente de novo.");
+    }
+  };
 
   const quick = wide
     ? btn.secondary
